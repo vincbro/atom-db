@@ -103,7 +103,7 @@ until every client has confirmed or its lease has lapsed.
 
 ## Releases
 
-Every crate shares one version, set in `[workspace.package]` in the root `Cargo.toml`. Change it with `just bump <version>`, never by hand. The measured binaries are built with `just dist` (fat LTO, one codegen unit, stripped). `cargo build --release` stays quick for day-to-day work.
+Every crate shares one version, set in `[workspace.package]` in the root `Cargo.toml`. Change it with `just bump <version>`, never by hand. `just publish` checks crates.io first and refuses to start if any crate's version is already published, then publishes in dependency order (`atom-core` first, `atom-db` last). `just publish --dry-run` uploads nothing. The measured binaries are built with `just dist` (fat LTO, one codegen unit, stripped). `cargo build --release` stays quick for day-to-day work.
 
 ## License
 

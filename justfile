@@ -76,6 +76,35 @@ docs crate="atom_core":
 bump version:
     cargo set-version --workspace {{ quote(version) }}
 
+# Publish order: dependencies first, the atom-db facade last.
+publish_order := "atom-core atom-client atom-router atom-cli atom-db"
+
+# cargo itself only notices a duplicate version per crate, mid-publish, which can
+# leave the set half published.
+
+# Fail before uploading anything if a crate's version is already on crates.io
+publish-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    status=0
+    for crate in {{ publish_order }}; do
+        id=$(cargo pkgid -p "$crate")
+        version=${id##*[#@]}
+        code=$(curl -s -o /dev/null -w '%{http_code}' -A 'atom-db publish-check' "https://crates.io/api/v1/crates/$crate/$version" || true)
+        case "$code" in
+            200) printf 'ALREADY PUBLISHED: %s %s. Bump with `just bump <version>` first.\n' "$crate" "$version" >&2; status=1 ;;
+            404) printf 'ok: %s %s is new\n' "$crate" "$version" ;;
+            *)   printf 'could not check %s %s (HTTP %s)\n' "$crate" "$version" "$code" >&2; status=1 ;;
+        esac
+    done
+    exit $status
+
+# Extra args go to cargo publish, so `just publish --dry-run` uploads nothing.
+
+# Publish every crate in dependency order, after the version check
+publish *args: publish-check
+    for crate in {{ publish_order }}; do cargo publish -p "$crate" --locked {{ args }} || exit 1; done
+
 # Install the pinned toolchain from rust-toolchain.toml and the nightly rustfmt
 # `just fmt` uses, and off CI the cargo tools other recipes call (CI installs
 # those prebuilt) and the git hooks
