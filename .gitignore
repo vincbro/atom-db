@@ -1,0 +1,6 @@
+.DS_Store
+/target
+
+# Generated documents: only the Typst sources are tracked
+*.pdf
+writeups/**/output/
