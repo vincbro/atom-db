@@ -1,0 +1,123 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+# Every crate is versioned in lockstep from here: `just bump <version>`.
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/vincbro/atom-db"
+readme = "README.md"
+
+# Every dependency is declared once here and inherited with `.workspace = true`.
+# Internal crates require their exact sibling version, so a published release
+# never mixes crate versions. Cargo can't inherit a version there, so
+# `just bump` rewrites those requirements; a mismatch fails to build.
+# Declare a dependency here when the first crate uses it: cargo-deny fails on
+# unused ones. Expected first: anyhow (atom-cli), thiserror, criterion.
+[workspace.dependencies]
+
+# Lint policy: CONTRIBUTING.md#lints, and docs/STYLE.md for the rules each lint
+# enforces (S-* ids below). A new lint from a toolchain bump is fixed, or
+# allowed here with a comment, in the same change.
+[workspace.lints.rust]
+# Off-by-default rustc lints we want on.
+elided_lifetimes_in_paths = "warn"
+explicit_outlives_requirements = "warn"
+future_incompatible = "warn"
+impl_trait_redundant_captures = "warn"
+let_underscore_drop = "warn"
+macro_use_extern_crate = "warn"
+meta_variable_misuse = "warn"
+missing_debug_implementations = "warn"
+redundant_lifetimes = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"                            # S-VISIBILITY
+unreachable_pub = "warn"                             # S-VISIBILITY
+# S-UNSAFE: each site opts in with #[allow(unsafe_code, reason = "...")].
+unsafe_code = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.rustdoc]
+all = { level = "warn", priority = -1 }
+
+# all, pedantic and cargo are on. restriction is opted into lint by lint
+# instead of as a group: the group holds lints that contradict each other and
+# grows with every toolchain.
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# Allowed from the groups above.
+missing_errors_doc = "allow"      # errors are typed enums (S-ERRORS), their variants say how a call fails
+multiple_crate_versions = "allow" # we don't control our dependencies' trees
+
+# Opted in from restriction.
+# Leftovers that shouldn't ship.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Services log and return errors; a stray print bypasses that. The cli crate
+# allows printing locally on the items that need it (S-LINT-ESCAPES).
+print_stderr = "warn"
+print_stdout = "warn"
+# Skips Drop, so connections and locks are never released cleanly. Return from main instead.
+exit = "warn"
+mem_forget = "warn"
+# S-PANICS: a panic drops live connections and can leave a range locked. expect() with the invariant
+# is allowed; unwrap() and panic!() are fine in tests (clippy.toml).
+get_unwrap = "warn"
+panic = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+# S-UNSAFE: unsafe stays rare and explained.
+multiple_unsafe_ops_per_block = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+# S-QUALIFIED-FNS: `mem::swap`, not `std::mem::swap` (clippy.toml).
+absolute_paths = "warn"
+# S-NAMES-ABBREVIATIONS: single letters outside the allowed set (clippy.toml).
+min_ident_chars = "warn"
+# S-FIELDS: a struct's fields are all pub or all private.
+partial_pub_fields = "warn"
+# S-DOCS: doc comments are sentences.
+doc_paragraphs_missing_punctuation = "warn"
+# S-TESTS: unit tests live in `mod tests`, named for the behavior.
+redundant_test_prefix = "warn"
+tests_outside_test_module = "warn"
+# Clarity.
+clone_on_ref_ptr = "warn"
+lossy_float_literal = "warn"
+mod_module_files = "warn"                # foo.rs + foo/, never foo/mod.rs
+rc_buffer = "warn"
+rc_mutex = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+str_to_string = "warn"
+unused_result_ok = "warn"
+verbose_file_reads = "warn"
+
+# Opted in from nursery, one by one like restriction.
+use_self = "warn" # `Self { .. }`, not the type's name, inside its impl
+
+[profile.dev.package."*"]
+# Dependencies optimized in dev builds: load tests are meaningless at opt-level 0.
+opt-level = 2
+
+# What is measured and shipped: `cargo build --profile dist`. Kept out of `release` so
+# contributors' --release builds stay quick.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+lto = "fat"
+strip = true

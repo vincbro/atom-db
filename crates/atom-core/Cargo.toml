@@ -1,0 +1,16 @@
+[package]
+name = "atom-core"
+description = "Shared types for atom-db: shard hash, routing schema, wire protocol and checksum tree."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["sharding", "postgres", "database"]
+categories = ["database"]
+# Only the Rust code is published, never the writeups or the docs.
+include = ["src/**/*", "README.md"]
+
+[lints]
+workspace = true
