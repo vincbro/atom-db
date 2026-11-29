@@ -1,6 +1,6 @@
 # Contributing to Atom
 
-Adapted from [vincbro/wend](https://github.com/vincbro/wend). This is a degree project, so the design is set by the [project plan](writeups/plan/ProjektplanExamensarbete.md) and the [README](README.md). For anything that widens the scope, say so first.
+This is a degree project, so the design is set by the [project plan](writeups/plan/ProjektplanExamensarbete.md) and the [README](README.md). For anything that widens the scope, say so first.
 
 ## Setup
 
@@ -30,11 +30,13 @@ Every crate inherits its version, edition, lints and shared dependencies from th
 
 ## Style
 
-[docs/STYLE.md](docs/STYLE.md) is how the Rust is written: layout, naming, errors, API shape, tests and commits, each rule with its reason. Most rules are enforced by the checks below. The rest are flagged in review, citing the rule's `S-…` id.
+The rules live in the `code-standards/` submodule, shared with other projects. Run `git submodule update --init` after cloning. What is specific to Atom (gate, hot paths, overrides) is in [STANDARDS.local.md](STANDARDS.local.md).
 
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md) is the same for the code that runs on every request: what may allocate, what is borrowed and what is measured, each rule with an id (`P-…`) and a reason.
+[code-standards/rust/STYLE.md](code-standards/rust/STYLE.md) is how the Rust is written: layout, naming, errors, API shape, tests and commits, each rule with its reason. Most rules are enforced by the checks below. The rest are flagged in review, citing the rule's `S-…` id.
 
-To check a change against the rules tools can't enforce, ask your coding agent to run the `project-review` skill (`.claude/skills/project-review/SKILL.md`). It runs `just check`, then `style-review` and `perf-review`, and lists what it found without changing anything. Any agent that reads [AGENTS.md](AGENTS.md) finds them.
+[code-standards/rust/PERFORMANCE.md](code-standards/rust/PERFORMANCE.md) is the same for the code that runs on every request: what may allocate, what is borrowed and what is measured, each rule with an id (`P-…`) and a reason.
+
+To check a change against the rules tools can't enforce, ask your coding agent to run the `review` skill (`.claude/skills/review/SKILL.md`). It runs `just check`, then reviews the Rust against both rule files, and lists what it found without changing anything. Any agent that reads [AGENTS.md](AGENTS.md) finds them.
 
 ## Before you push
 
@@ -52,6 +54,8 @@ Two kinds, with different jobs:
   ```
 
 - **Load tests** live in `bench/` and use k6. They produce the results the thesis reports. Their raw data, configuration and program versions are saved under `results/` so every run can be repeated.
+  - `just load single 4000,7000,8000 --runs 5` resets the data before every run, runs `bench/workload.js` at each rate while sampling CPU, memory, network and connections per container, and writes the raw runs to `results/<system>/rate-<n>/run-<m>/`. It refuses a tree with uncommitted changes (`--allow-dirty` overrides), so the commit in `meta.json` reproduces the run. Needs docker and k6.
+  - `just report single --load-rps 4000` prints the medians per rate and the capacity (the highest rate that passes with every lower rate passing too: 99 percent success, p95 under 250 ms), and writes `capacity`, `latency` and the versions into `writeups/essay/data/results.yaml`.
 
 Benchmarks aren't part of `just check`, but clippy lints them like any other code. A change made for speed cites a measurement (P-MEASURE).
 
@@ -68,7 +72,7 @@ Declare every dependency once, in `[workspace.dependencies]` in the root `Cargo.
 
 The lint policy lives in `[workspace.lints]` in the root `Cargo.toml`. In short:
 
-- clippy's `all`, `pedantic` and `cargo` groups are on, plus a set of `restriction` lints chosen to enforce [docs/STYLE.md](docs/STYLE.md). Each is listed with its reason, or the `S-…` rule it enforces. Thresholds, such as nesting depth and the banned names, live in `clippy.toml`.
+- clippy's `all`, `pedantic` and `cargo` groups are on, plus a set of `restriction` lints chosen to enforce [code-standards/rust/STYLE.md](code-standards/rust/STYLE.md). Each is listed with its reason, or the `S-…` rule it enforces. Thresholds, such as nesting depth and the banned names, live in `clippy.toml`.
 - **No printing in libraries.** Log or return errors instead. The `atom-cli` crate (`atdb`) may print, with a local `#[allow]` on the items that need it.
 - **No `unwrap()`, `panic!` or `std::process::exit` outside tests.** A panic drops live connections and can leave a range locked, and `exit` skips cleanup. Use `?`, or `expect("...")` stating the invariant when one really holds.
 - **Docs where they add insight, not everywhere** (S-DOCS).

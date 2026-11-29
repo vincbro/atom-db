@@ -19,17 +19,17 @@ Democritus and his teacher Leucippus asked what happens if you keep cutting some
 
 | Crate | Who uses it | Role |
 | --- | --- | --- |
-| `atom-core` | internal | Shared types: `ShardHash`, routing schema, wire and admin protocol, checksum tree. |
+| `atom-core` | internal | Shared types: `RouteHash`, routing schema, wire and admin protocol, checksum tree. |
 | `atom-client` | internal (use `atom-db`) | Local routing, leases, lock handshake, write guards. |
 | `atom-router` | internal (use `atom-db`) | The router as a library: you plug in storage and data movement through traits. |
 | `atom-cli` | operators | The CLI as a library plus a thin `main.rs`. `cargo install atom-cli` installs the `atdb` binary. |
 | `atom-db` | everyone | Pure library and the front door: re-exports `atom-client` and `atom-router` behind features, version-locked together. |
 
-Everything is keyed on a 64-bit `ShardHash` computed from the customer ID by a `ShardKey` trait, so only the application ever sees its own ID type.
+Everything is keyed on a 64-bit `RouteHash` computed from the customer ID by a `RouteKey` trait, so only the application ever sees its own ID type.
 
 ```sh
 atdb register db --url postgres://... --name orders-2 --host ROUTER:PORT
-atdb extend 256 --name orders-2 --host ROUTER:PORT
+atdb split 0x8000000000000000 --name orders-2 --host ROUTER:PORT
 atdb status --host ROUTER:PORT
 ```
 
@@ -41,10 +41,11 @@ These commands are the planned interface, not yet implemented.
 | --- | --- |
 | **Router** | The central control service. Owns the authoritative routing schema. Never in the request path. |
 | **Client** | An API instance. Holds a local copy of the routing schema and talks to the databases directly. |
-| **Virtual shard (vshard)** | A contiguous slice of the hash space: the top `k` bits of a stored 32-bit customer hash. Growing `k` splits every vshard in two without touching any row. |
-| **Override** | A layer-1 entry that pins one customer to a specific database, regardless of their vshard. |
+| **Range** | A contiguous stretch of the 64-bit hash space, from one `RouteHash` to another, both included. |
+| **Route** | A range and the database it goes to. The routing schema is a sorted list of routes covering the whole hash space, and the routes can be cut at any hash, so a database holds one route or many. The plan's virtual shards are these routes: one can be split and moved without changing any shard key or touching a row. |
+| **Override** | A layer-1 entry that pins one customer to a specific database, regardless of the range their hash falls in. |
 | **Selector** | The unit of a lock or move: either a hash `Range` or a single `Customer`. |
-| **Routing schema** | Versioned, layered map `customer override / vshard range -> physical database`. |
+| **Routing schema** | Versioned, immutable value: `customer override / range -> physical database`. |
 | **Data plane** | Client -> local routing table -> PostgreSQL. |
 | **Control plane** | Router <-> clients over persistent TCP connections. |
 
@@ -65,18 +66,40 @@ These commands are the planned interface, not yet implemented.
 
 ### Routing layers
 
+The routing schema is one immutable value, replaced by an atomic pointer swap on every change:
+
+- `version`.
+- `routes`: a sorted `Box<[Route]>`, each route a `Range` (both ends included) and the `DatabaseId` that holds it. The routes cover the whole hash space from 0 to `u64::MAX` with no gap and no overlap, and two neighbours never point at the same database, so a lookup always finds exactly one database and the routes are the smallest possible description.
+- `overrides`: a map from the full `RouteHash` of a customer to a `DatabaseId`.
+- `databases`: the directory from `DatabaseId` to connection info, versioned with the rest so a route never points at a database a client cannot reach.
+
+A `DatabaseId` is an index into `databases` (a `u32` on the wire and in the store). The router assigns it when a database is registered, it is persisted, and it is never reused: a removed database leaves a hole. A database that a route or an override still points to cannot be removed.
+
+The schema is rebuilt, never edited in place. Every operation (`assign` a range to a database, `set_override`, `clear_override`, `add_database`, `remove_database`) returns a new schema and ends with `check_invariants`, which asserts the rules above in debug builds. The same rules (`validate`) refuse a corrupt message or store with an error in every build. A fuzz test applies random operations and compares every lookup with a naive model, so a hole in the routes is found the moment it appears. Locks are not part of the schema (see Range locks).
+
 Lookup order on every request:
 
 1. **Layer 1, customer overrides:** `customer_id -> database`. If it hits, use it.
-2. **Layer 2, ranges:** `hash(customer_id) -> vshard -> range -> database`.
+2. **Layer 2, ranges:** `hash(customer_id) -> range -> database`, a binary search over the sorted routes, so a lookup costs `O(log n)` in the number of ranges.
 
-A customer is not bound to a vshard; the vshard only says where they live by default. A hot customer that cannot be balanced by splitting is moved out with an override (for example, range 256-511 moves to B, but customer ABC123 moves to C).
+A customer is not bound to a range; the range only says where they live by default. A hot customer that cannot be balanced by splitting is moved out with an override (for example, the upper half moves to B, but customer ABC123 moves to C).
 
-Each row stores a fixed-width `shard_hash`. A vshard is `shard_hash >> (32 - k)`, so each vshard is one indexed range of that column. Growing the vshard table (`k` to `k+1`) is a metadata-only schema change; the physical split is a separate step using the move protocol.
+Each row stores a fixed-width 64-bit `route_hash`, so a range is one contiguous, indexed range of that column. The hash function is fixed and uniform, so equal slices of the hash space hold about equal numbers of customers, and ranges can be cut at any hash, which gives each database the share that fits it. A split is an assignment of part of a range to another database and is a metadata-only schema change; the physical copy is a separate step using the move protocol.
+
+### Router state
+
+The router is a single instance, so there is no leader and no election. Its state lives in its own embedded SQLite file, not in one of the customer databases, which would need an Atom table there and tie the router to a database it moves data in. The storage is a `Store` trait with an in-memory implementation for tests and SQLite as the default.
+
+- **Persisted:** the registered databases, every schema version, the move journal (the step each move has reached) and the audit log of versions and acks.
+- **Not persisted:** leases, connections and renewal times. They are rebuilt from `Hello(version)` after a restart, and renewals never touch the disk.
+- **Corrupt store:** the router refuses to start. It never starts empty, because an empty router would forget every database and version.
+- **Order:** a new version is written before it is sent, so a restarted router never reuses or lowers a version. "Unlock sent" is journaled before it is sent. A move that was in flight at a restart is aborted, and a range is only pruned when the journal shows the unlock was persisted and acked or lapsed.
 
 ### Range locks
 
-- Locks are **range based**. Only the vshards being changed are locked; everything else keeps running, and reads are never blocked.
+- Locks are **range based**. Only the part of the hash space being changed is locked; everything else keeps running, and reads are never blocked. A customer move locks the part its hash falls in, whether or not the customer is overridden. Several locks can be active at once, and each records what is locked and why.
+- Locks are **not part of the schema**. The schema is immutable and versioned, and a client only installs a newer version, but a lock changes without a version and is undone by a timeout. The client keeps a separate lock state next to the schema, so installing a schema never has to rebuild it. The granularity of what a lock covers is decided with the lock design (TODO step 7).
+- A write counts itself in-flight for the locked area it falls in first and checks the held flag second. A lock sets the flag first and waits for the count to reach zero second. Both use sequentially consistent ordering, otherwise a write can slip past the drain. The route lookup comes after the check.
 - Handshake: router sends `Lock(range)`, each client holds new writes to the range, drains in-flight writes, replies `LockConfirm`. After the work, router sends `Unlock(new_schema)`. An unlock always carries a new schema.
 - Writes held at a lock must look up their route *after* waking, so they land on the new owner.
 - Clients auto-unlock (and the change aborts) if no `Unlock` arrives within a lock timeout.
@@ -85,15 +108,15 @@ Each row stores a fixed-width `shard_hash`. A vshard is `shard_hash >> (32 - k)`
 
 The same protocol moves any selector: a hash range (split) or one customer (override). Overlapping selectors are never in flight at the same time, and range copies exclude customers that are overridden away.
 
-Example: database A holds vshards 0-511 and is split into A (0-255) and B (256-511).
+Example: database A holds the whole hash space and is split into A (the lower half) and B (the upper half).
 
 1. **Provision:** the router starts a new database B (a Docker container for this project).
-2. **Baseline:** the router builds a checksum tree for range 256-511 on A and copies the range to B, then builds the tree on B. Clients keep writing to A, unaware.
+2. **Baseline:** the router builds a checksum tree for the upper half on A and copies the range to B, then builds the tree on B. Clients keep writing to A, unaware.
 3. **Converge:** repeat tree comparison rounds; descend only into mismatching chunks and re-copy those rows. Each round is smaller than the last.
-4. **Lock:** `Lock(256-511)`. Once every client confirms, A is quiescent for that range.
+4. **Lock:** `Lock(upper half)`. Once every client confirms, A is quiescent for that range.
 5. **Final diff:** compare A and B checksum trees one last time; repair any mismatching chunks. If nothing differs, go on.
-6. **Unlock:** `Unlock(new_schema)` pointing 256-511 at B. Wait until every client has acked the new schema or its TTL has lapsed.
-7. **Prune:** delete 256-511 from A.
+6. **Unlock:** `Unlock(new_schema)` pointing the upper half at B. Wait until every client has acked the new schema or its TTL has lapsed.
+7. **Prune:** delete the upper half from A.
 
 Clients never record edits. Correctness comes from the checksum tree, so a client
 dying mid-move cannot lose data. Every state transition is logged by the router
@@ -101,7 +124,7 @@ for audit.
 
 ### Operator CLI
 
-Nothing is rebalanced automatically (out of scope in the plan). `atdb` talks to the router's admin API. Clients report per-vshard counters and top-k hot customers with their TTL heartbeat, and the CLI shows per-database size, load and hot ranges. Rule of thumb: if halving a range balances it, split it; if one customer dominates the range, isolate that customer with an override.
+Nothing is rebalanced automatically (out of scope in the plan). `atdb` talks to the router's admin API. Clients report per-range counters and top-k hot customers with their TTL heartbeat, and the CLI shows per-database size, load and hot ranges. Rule of thumb: if halving a range balances it, split it; if one customer dominates the range, isolate that customer with an override.
 
 ### Safety invariant
 
@@ -118,21 +141,20 @@ shard that does not own the key.
 ├── CONTRIBUTING.md          Setup, just recipes, lints, formatting, commits
 ├── writeups/                Everything that is written for school
 │   ├── plan/                Project plan (Swedish): md, typst source, PDF
-│   └── essay/               The final project essay
-├── docs/
-│   ├── STYLE.md             Rust style rules (S-…), imported from vincbro/wend
-│   ├── PERFORMANCE.md       Hot-path performance rules (P-…), imported from vincbro/wend
-│   └── ...                  Design notes, protocol spec, decisions    (planned)
+│   └── essay/               The final essay (Typst): Examensrapport.typ, chapters/, data/ (results, baseline), refs.yml
+├── code-standards/          Submodule: shared style (S-…) and performance (P-…) rules, review and commit skills
+├── STANDARDS.local.md       What is specific to Atom: gate, hot paths, overrides
+├── docs/                    Design notes, protocol spec, decisions    (planned)
 ├── crates/                  Rust workspace (may move to its own repo) (planned)
-│   ├── atom-core/           Shared types: ShardHash, routing schema, wire/admin protocol, checksum tree
+│   ├── atom-core/           Shared types: RouteHash, routing schema, wire/admin protocol, checksum tree
 │   ├── atom-client/         Library for applications: local routing, leases, lock handshake, write guards
 │   ├── atom-router/         Library for router authors: schema, leases, locks, shard-move orchestrator, admin API
 │   ├── atom-cli/            CLI library + thin main.rs, binary `atdb`: register, extend, status, ...
 │   └── atom-db/             Pure library facade; re-exports atom-client and atom-router behind features
-├── bench/                   k6 scripts, result collection, graphs     (planned)
-├── infra/                   docker-compose: PostgreSQL shards, router, API instances (planned)
-├── results/                 Raw data, configs, versions of every run  (planned)
-├── .claude/skills/          style-review, perf-review, project-review, commit
+├── bench/                   k6 workload, runner and report scripts
+├── infra/                   docker-compose: PostgreSQL shards, router, API instances
+├── results/                 Raw data, configs, versions of every run
+├── .claude/skills/          review, commit (copies; the rules are in code-standards/)
 ├── justfile                 Recipes: check, fmt, clippy, test, bench, dist, plan, ...
 ├── Cargo.toml               Workspace, shared dependencies and lint policy
 ├── clippy.toml  rustfmt.toml  deny.toml  taplo.toml  rust-toolchain.toml
@@ -143,7 +165,7 @@ Directories marked *planned* do not exist yet.
 
 ## Code guidelines
 
-All Rust follows [docs/STYLE.md](docs/STYLE.md) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md), enforced where possible by `clippy.toml` and `just check`. See [CONTRIBUTING.md](CONTRIBUTING.md). Any change made for speed cites a benchmark (P-MEASURE).
+All Rust follows [code-standards/rust/STYLE.md](code-standards/rust/STYLE.md) and [code-standards/rust/PERFORMANCE.md](code-standards/rust/PERFORMANCE.md), enforced where possible by `clippy.toml` and `just check`. See [CONTRIBUTING.md](CONTRIBUTING.md). Any change made for speed cites a benchmark (P-MEASURE).
 
 ## Stack
 
@@ -151,8 +173,9 @@ Rust, Axum, SQLx, PostgreSQL, k6, Docker, Typst (for the plan PDF).
 
 License: MIT OR Apache-2.0 (see `LICENSE-MIT` and `LICENSE-APACHE`).
 
-## Building the project plan
+## Building the writeups
 
 ```sh
-just plan
+just plan    # the project plan PDF
+just essay   # the essay PDF (draft: unmeasured numbers show as dashed boxes)
 ```
