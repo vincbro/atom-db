@@ -65,6 +65,12 @@ fn lookup_benchmarks(criterion: &mut Criterion) {
     criterion.bench_function("lookup/push_local", |bencher| {
         bencher.iter(|| runtime.block_on(async { black_box(push.lookup(hash).await) }));
     });
+    criterion.bench_function("write/push_no_lock", |bencher| {
+        bencher.iter(|| {
+            runtime
+                .block_on(async { black_box(push.write(hash).await.map(|write| write.database())) })
+        });
+    });
     criterion.bench_function("lookup/pull_version_check", |bencher| {
         bencher.iter(|| runtime.block_on(async { black_box(pull.lookup(hash).await) }));
     });

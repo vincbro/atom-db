@@ -1,4 +1,4 @@
-//! Random connects, drops and installs against a real server, over TCP.
+//! Random connects, drops, installs and moves against a real server, over TCP.
 //!
 //! The clients are light fakes that speak the frames and nothing else: a push client
 //! says `Hello` and acks every schema it is sent, and a pull client asks with a
@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use atom_core::{Database, Message, Version};
+use atom_core::{Area, Cell, Database, Message, Reason, Version};
 use proptest::{collection, prelude::*, test_runner::TestCaseError};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -46,6 +46,7 @@ enum Operation {
     DropPush { index: usize },
     DropPull { index: usize },
     Install,
+    Move,
 }
 
 fn operation() -> impl Strategy<Value = Operation> {
@@ -55,6 +56,7 @@ fn operation() -> impl Strategy<Value = Operation> {
         2 => any::<usize>().prop_map(|index| Operation::DropPush { index }),
         1 => any::<usize>().prop_map(|index| Operation::DropPull { index }),
         3 => Just(Operation::Install),
+        2 => Just(Operation::Move),
     ]
 }
 
@@ -62,6 +64,8 @@ fn operation() -> impl Strategy<Value = Operation> {
 struct PushClient {
     task: JoinHandle<()>,
     version: Arc<AtomicU64>,
+    /// How many locks it has been asked to hold, and has confirmed.
+    locks: Arc<AtomicU64>,
 }
 
 impl Drop for PushClient {
@@ -88,6 +92,27 @@ async fn receive(stream: &mut TcpStream, buffer: &mut Vec<u8>) -> Option<Message
     }
 }
 
+/// What a push client does: ack every schema, confirm every lock, ack every unlock.
+async fn behave(mut stream: TcpStream, seen: Arc<AtomicU64>, locks: Arc<AtomicU64>) {
+    let mut buffer = Vec::new();
+    while let Some(message) = receive(&mut stream, &mut buffer).await {
+        let reply = match message {
+            Message::Schema { schema, .. } | Message::Unlock { schema, .. } => {
+                seen.store(schema.version().0, Ordering::SeqCst);
+                Message::Ack {
+                    version: schema.version(),
+                }
+            }
+            Message::Lock { lock, .. } => {
+                locks.fetch_add(1, Ordering::SeqCst);
+                Message::LockConfirm { id: lock.id }
+            }
+            _ => continue,
+        };
+        send(&mut stream, &reply).await;
+    }
+}
+
 async fn connect_push(address: &str) -> PushClient {
     let mut stream = TcpStream::connect(address).await.expect("the server is up");
     send(
@@ -98,23 +123,13 @@ async fn connect_push(address: &str) -> PushClient {
     )
     .await;
     let version = Arc::new(AtomicU64::new(0));
-    let seen = Arc::clone(&version);
-    let task = tokio::spawn(async move {
-        let mut buffer = Vec::new();
-        while let Some(message) = receive(&mut stream, &mut buffer).await {
-            if let Message::Schema { schema, .. } = message {
-                seen.store(schema.version().0, Ordering::SeqCst);
-                send(
-                    &mut stream,
-                    &Message::Ack {
-                        version: schema.version(),
-                    },
-                )
-                .await;
-            }
-        }
-    });
-    PushClient { task, version }
+    let locks = Arc::new(AtomicU64::new(0));
+    let task = tokio::spawn(behave(stream, Arc::clone(&version), Arc::clone(&locks)));
+    PushClient {
+        task,
+        version,
+        locks,
+    }
 }
 
 struct Harness {
@@ -146,6 +161,7 @@ impl Harness {
                 }
             }
             Operation::Install => self.install().await?,
+            Operation::Move => self.relocate().await?,
         }
         self.agree().await
     }
@@ -189,6 +205,57 @@ impl Harness {
                 .is_ok(),
             "every registered client acks"
         );
+        self.until_current().await
+    }
+
+    /// A whole move: every push client is asked to hold the area exactly once and
+    /// confirms, and the unlock brings the new version to all of them.
+    async fn relocate(&mut self) -> Outcome {
+        let before: Vec<u64> = self
+            .pushers
+            .iter()
+            .map(|client| client.locks.load(Ordering::SeqCst))
+            .collect();
+        let record = self
+            .server
+            .begin_move(Area::Cell(Cell(0)), Reason::Move)
+            .expect("nothing else holds the area");
+        self.server
+            .lock(record.id, 1_000)
+            .expect("a move that is copying locks");
+        prop_assert!(
+            time::timeout(PATIENCE, self.server.wait_confirmed(record.id))
+                .await
+                .is_ok(),
+            "every registered client confirms the lock"
+        );
+        for (client, was) in self.pushers.iter().zip(before) {
+            prop_assert_eq!(
+                client.locks.load(Ordering::SeqCst),
+                was + 1,
+                "a client is asked to hold the area once"
+            );
+        }
+        let current = self.server.schema();
+        let next = Version(current.version().0 + 1);
+        let database = Database {
+            name: "db".into(),
+            url: "postgres://db".into(),
+        };
+        let sent = self
+            .server
+            .unlock(record.id, current.add_database(database, next).0)
+            .expect("a locked move unlocks");
+        self.version += 1;
+        prop_assert!(
+            time::timeout(PATIENCE, self.server.wait_until_acked(sent))
+                .await
+                .is_ok(),
+            "every registered client acks the unlock"
+        );
+        self.server
+            .advance_move(record.id, MoveStep::Done)
+            .expect("an unlocked move is done");
         self.until_current().await
     }
 

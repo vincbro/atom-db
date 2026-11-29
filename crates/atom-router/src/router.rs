@@ -402,6 +402,25 @@ impl<S: Store> Router<S> {
         Ok(())
     }
 
+    /// The `Lock` message for move `id`, asking clients to hold its area for at most
+    /// `timeout_ms`. It is one frame, the same for every client.
+    pub fn lock_frame(&self, id: MoveId, timeout_ms: u32) -> Result<Frame> {
+        let record = self.moves.get(&id).ok_or(Error::UnknownMove(id))?;
+        frame_of(&Message::Lock {
+            lock: record.lock,
+            timeout_ms,
+        })
+    }
+
+    /// The clients that have not yet confirmed the lock of move `id`.
+    pub fn unconfirmed(&self, id: MoveId) -> impl Iterator<Item = ClientId> {
+        let confirmed = self.confirmed.get(&id);
+        self.clients
+            .keys()
+            .copied()
+            .filter(move |client| !confirmed.is_some_and(|set| set.contains(client)))
+    }
+
     /// How many clients have confirmed the lock of move `id`.
     #[must_use]
     pub fn confirmations(&self, id: MoveId) -> usize {
@@ -800,6 +819,41 @@ pub(crate) mod tests {
             router.lease_end_ms(ClientId(1)),
             None,
             "and its lease is gone"
+        );
+    }
+
+    #[test]
+    fn a_lock_is_one_frame_and_waits_for_every_client() {
+        let mut router = router();
+        let record = router
+            .begin_move(Area::Cell(Cell(2)), Reason::Split, 0)
+            .unwrap();
+        router.hello(ClientId(1), Version(1), 0).unwrap();
+        router.hello(ClientId(2), Version(1), 0).unwrap();
+
+        let frame = router.lock_frame(record.id, 700).unwrap();
+        assert!(
+            matches!(
+                decoded(&frame),
+                Message::Lock { lock, timeout_ms: 700 } if lock == record.lock
+            ),
+            "the frame asks for the move's own lock, with the timeout"
+        );
+        assert_eq!(
+            router.unconfirmed(record.id).count(),
+            2,
+            "nobody has confirmed"
+        );
+        router.lock_confirmed(ClientId(1), record.id).unwrap();
+        let waiting: Vec<_> = router.unconfirmed(record.id).collect();
+        assert_eq!(
+            waiting,
+            [ClientId(2)],
+            "only the other client is waited for"
+        );
+        assert!(
+            router.lock_frame(MoveId(99), 700).is_err(),
+            "a move that does not exist has no lock"
         );
     }
 

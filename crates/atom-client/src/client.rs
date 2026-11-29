@@ -7,16 +7,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use atom_core::{DatabaseId, Message, RouteHash, Version};
+use atom_core::{DatabaseId, Lock, Message, RouteHash, Version};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
-    sync::Mutex,
+    sync::{Mutex, mpsc},
     task::JoinHandle,
     time,
 };
 
 use crate::{
+    guard::{Guard, Ticket},
     lease::{Lease, Policy},
     routing::Routing,
 };
@@ -52,7 +53,25 @@ pub enum Mode {
 #[derive(Debug)]
 pub struct Client {
     routing: Arc<Routing>,
+    guard: Arc<Guard>,
     updates: Updates,
+}
+
+/// A write that may go on: the database it belongs on, and its place in flight.
+///
+/// While it is held a lock on its area waits for it. Drop it when the write is done.
+#[derive(Debug)]
+pub struct Write<'client> {
+    database: DatabaseId,
+    _ticket: Ticket<'client>,
+}
+
+impl Write<'_> {
+    /// The database the write goes to, looked up after any lock on its area ended.
+    #[must_use]
+    pub fn database(&self) -> DatabaseId {
+        self.database
+    }
 }
 
 #[derive(Debug)]
@@ -89,8 +108,10 @@ impl Client {
         let Message::Schema { ttl_ms, schema } = link.ask(&hello).await? else {
             return Err(Error::Unexpected);
         };
+        let guard = Arc::new(Guard::new(schema.lock_bits()));
         let routing = Arc::new(Routing::new(schema));
-        let held = Arc::new(Held::new(sent, ttl_ms));
+        let (outbox, queued) = mpsc::unbounded_channel();
+        let held = Arc::new(Held::new(sent, ttl_ms, Arc::clone(&guard), outbox));
         link.send(&Message::Ack {
             version: routing.version(),
         })
@@ -98,11 +119,13 @@ impl Client {
         let task = tokio::spawn(listen(
             address.into(),
             link,
+            queued,
             Arc::clone(&routing),
             Arc::clone(&held),
         ));
         let client = Self {
             routing,
+            guard,
             updates: Updates::Push { task, held, policy },
         };
         client.check_invariants();
@@ -122,6 +145,7 @@ impl Client {
             links.push(Mutex::new(Link::connect(address).await?));
         }
         let client = Self {
+            guard: Arc::new(Guard::new(schema.lock_bits())),
             routing: Arc::new(Routing::new(schema)),
             updates: Updates::Pull {
                 links: links.into(),
@@ -138,20 +162,43 @@ impl Client {
     /// the schema it gets back if it was behind. A strict push client whose lease
     /// has run out refuses.
     pub async fn lookup(&self, hash: RouteHash) -> Result<DatabaseId> {
+        self.ready().await?;
+        Ok(self.routing.lookup(hash))
+    }
+
+    /// Starts a write for a customer with this hash. It waits while a lock holds the
+    /// hash's cell, counts itself in flight, and only then looks the database up, so
+    /// a write that waited lands on the owner the unlock named.
+    pub async fn write(&self, hash: RouteHash) -> Result<Write<'_>> {
+        self.ready().await?;
+        let ticket = self.guard.enter(hash).await;
+        Ok(Write {
+            database: self.routing.lookup(hash),
+            _ticket: ticket,
+        })
+    }
+
+    /// The range locks this client holds, and the writes in flight in them.
+    #[must_use]
+    pub fn guard(&self) -> &Arc<Guard> {
+        &self.guard
+    }
+
+    /// What a pull client does before it answers, and a strict push client checks.
+    async fn ready(&self) -> Result<()> {
         match &self.updates {
             Updates::Pull {
                 links,
                 next,
                 address,
-            } => self.refresh(links, next, address).await?,
+            } => self.refresh(links, next, address).await,
             Updates::Push {
                 held,
                 policy: Policy::Strict,
                 ..
-            } if !held.lease.runs_at(held.now_ms()) => return Err(Error::LeaseExpired),
-            Updates::Push { .. } => {}
+            } if !held.lease.runs_at(held.now_ms()) => Err(Error::LeaseExpired),
+            Updates::Push { .. } => Ok(()),
         }
-        Ok(self.routing.lookup(hash))
     }
 
     /// Whether a push client's lease runs. A pull client has none, so it says yes.
@@ -286,16 +333,26 @@ struct Held {
     started: Instant,
     ttl_ms: AtomicU32,
     connected: AtomicBool,
+    guard: Arc<Guard>,
+    /// What a task that waits on a lock sends the router, through the connection task.
+    outbox: mpsc::UnboundedSender<Message>,
 }
 
 impl Held {
     /// A client that sent its first request at `sent` and was granted `ttl_ms`.
-    fn new(sent: Instant, ttl_ms: u32) -> Self {
+    fn new(
+        sent: Instant,
+        ttl_ms: u32,
+        guard: Arc<Guard>,
+        outbox: mpsc::UnboundedSender<Message>,
+    ) -> Self {
         let held = Self {
             lease: Lease::new(),
             started: sent,
             ttl_ms: AtomicU32::new(ttl_ms),
             connected: AtomicBool::new(true),
+            guard,
+            outbox,
         };
         held.lease.grant(0, ttl_ms);
         held
@@ -325,10 +382,16 @@ const RENEWALS_PER_LEASE: u32 = 3;
 /// What a push client does for as long as it exists: install every schema the router
 /// sends and ack it, renew the lease, and when the connection is lost say `Hello`
 /// again with the version it holds.
-async fn listen(address: Box<str>, mut link: Link, routing: Arc<Routing>, held: Arc<Held>) {
+async fn listen(
+    address: Box<str>,
+    mut link: Link,
+    mut queued: mpsc::UnboundedReceiver<Message>,
+    routing: Arc<Routing>,
+    held: Arc<Held>,
+) {
     let mut asked = Instant::now();
     loop {
-        serve(&mut link, asked, &routing, &held).await;
+        serve(&mut link, &mut queued, asked, &routing, &held).await;
         held.connected.store(false, Ordering::Relaxed);
         (link, asked) = reconnect(&address, &routing).await;
         held.connected.store(true, Ordering::Relaxed);
@@ -337,7 +400,13 @@ async fn listen(address: Box<str>, mut link: Link, routing: Arc<Routing>, held: 
 
 /// Reads from `link` and renews the lease until the connection fails. `asked` is
 /// when the last request for a lease was sent.
-async fn serve(link: &mut Link, mut asked: Instant, routing: &Routing, held: &Held) {
+async fn serve(
+    link: &mut Link,
+    queued: &mut mpsc::UnboundedReceiver<Message>,
+    mut asked: Instant,
+    routing: &Routing,
+    held: &Held,
+) {
     let mut renewed = asked;
     loop {
         let every = renew_every(held);
@@ -345,6 +414,11 @@ async fn serve(link: &mut Link, mut asked: Instant, routing: &Routing, held: &He
             message = link.receive() => {
                 let Ok(message) = message else { return };
                 if take(message, link, asked, routing, held).await.is_err() {
+                    return;
+                }
+            }
+            Some(message) = queued.recv() => {
+                if link.send(&message).await.is_err() {
                     return;
                 }
             }
@@ -376,9 +450,45 @@ async fn take(
             }
         }
         Message::Current => held.grant(asked, held.ttl_ms.load(Ordering::Relaxed)),
+        Message::Lock { lock, timeout_ms } => hold(lock, timeout_ms, held),
+        Message::Unlock { id, ttl_ms, schema } => {
+            held.grant(Instant::now(), ttl_ms);
+            // the schema first, so a write that waited looks up the new owner
+            let version = routing
+                .install(schema)
+                .unwrap_or_else(|_| routing.version());
+            // a lock this client does not hold is not an error: the ack is still due
+            drop(held.guard.release(id));
+            link.send(&Message::Ack { version }).await?;
+        }
         _ => {}
     }
     Ok(())
+}
+
+/// Holds `lock` now, so an `Unlock` that follows always finds it, and says
+/// `LockConfirm` once no write is in flight in its area. The lock is let go after
+/// `timeout_ms` if no `Unlock` has done it.
+fn hold(lock: Lock, timeout_ms: u32, held: &Held) {
+    // a lock that cannot be held is not confirmed, and the router's own timeout ends the move
+    if held.guard.hold(lock).is_err() {
+        return;
+    }
+    let guard = Arc::clone(&held.guard);
+    let outbox = held.outbox.clone();
+    tokio::spawn(async move {
+        let deadline = time::sleep(Duration::from_millis(u64::from(timeout_ms)));
+        tokio::pin!(deadline);
+        tokio::select! {
+            () = guard.drained(&lock) => {
+                drop(outbox.send(Message::LockConfirm { id: lock.id }));
+                deadline.await;
+            }
+            () = &mut deadline => {}
+        }
+        // after an `Unlock` the lock is gone already, and this fails harmlessly
+        drop(guard.release(lock.id));
+    });
 }
 
 fn renew_every(held: &Held) -> Duration {

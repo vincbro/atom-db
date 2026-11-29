@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc c0728779762ea2d6071dc209f770d5fc3e455a27d9b35012a5d5cc91447b243f # shrinks to operations = [ConnectPush]
+cc 789a8acd4c86dd5a0606b86c0ee52434c519c01fceb737802d31946f1414ec1b # shrinks to operations = [ConnectPush, Move]

@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use atom_core::{Message, Schema, Version};
+use atom_core::{Area, Message, Reason, Schema, Version};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -24,6 +24,7 @@ use tokio::{
 
 use crate::{
     client::ClientId,
+    journal::{MoveId, MoveRecord, MoveStep},
     router::{Frame, Router},
     store::Store,
 };
@@ -132,6 +133,64 @@ impl<S: Store + Send + 'static> Server<S> {
         Ok(Instant::now())
     }
 
+    /// Starts a move that holds `area`. Nothing is sent: the copy happens first.
+    pub fn begin_move(&self, area: Area, reason: Reason) -> Result<MoveRecord> {
+        let now_ms = self.shared.now_ms();
+        Ok(lock(&self.shared.router).begin_move(area, reason, now_ms)?)
+    }
+
+    /// Moves move `id` on to `step`, which is stored before this returns. The unlock
+    /// has its own call, [`Server::unlock`].
+    pub fn advance_move(&self, id: MoveId, step: MoveStep) -> Result<()> {
+        let now_ms = self.shared.now_ms();
+        Ok(lock(&self.shared.router).advance_move(id, step, now_ms)?)
+    }
+
+    /// Asks every client registered for pushes to hold the area of move `id` for at
+    /// most `timeout_ms`, and journals that the move is locked.
+    pub fn lock(&self, id: MoveId, timeout_ms: u32) -> Result<()> {
+        let now_ms = self.shared.now_ms();
+        let mut router = lock(&self.shared.router);
+        router.advance_move(id, MoveStep::Locked, now_ms)?;
+        let frame = router.lock_frame(id, timeout_ms)?;
+        for push in lock(&self.shared.pushes).values() {
+            drop(push.send(Arc::clone(&frame)));
+        }
+        Ok(())
+    }
+
+    /// Waits until every client registered for pushes has confirmed the lock of move
+    /// `id`, which is when none of them has a write in flight in its area.
+    pub async fn wait_confirmed(&self, id: MoveId) -> Duration {
+        let started = Instant::now();
+        loop {
+            let done = lock(&self.shared.router).unconfirmed(id).next().is_none();
+            if done {
+                return started.elapsed();
+            }
+            self.shared.acked.notified().await;
+        }
+    }
+
+    /// Ends the lock of move `id` by switching to `schema`, which every client
+    /// registered for pushes is sent with the unlock. Returns the moment it was
+    /// handed over, which [`Server::wait_until_acked`] measures from.
+    pub fn unlock(&self, id: MoveId, schema: Schema) -> Result<Instant> {
+        let now_ms = self.shared.now_ms();
+        let mut router = lock(&self.shared.router);
+        let frame = router.unlock(id, schema, now_ms)?;
+        let pushes = lock(&self.shared.pushes);
+        for client in pushes.keys() {
+            // the unlock carries a lease, like a schema does
+            router.renew(*client, now_ms)?;
+        }
+        for push in pushes.values() {
+            drop(push.send(Arc::clone(&frame)));
+        }
+        check_invariants(&router, &pushes);
+        Ok(Instant::now())
+    }
+
     /// Waits until every registered client has acked the current version, and says
     /// how long that took after `sent`.
     pub async fn wait_until_acked(&self, sent: Instant) -> Duration {
@@ -179,7 +238,7 @@ impl<S: Store> Shared<S> {
             return Ok(reply);
         }
         let reply = router.handle(client, message, now_ms)?;
-        if matches!(message, Message::Ack { .. }) {
+        if matches!(message, Message::Ack { .. } | Message::LockConfirm { .. }) {
             self.acked.notify_one();
         }
         Ok(reply)

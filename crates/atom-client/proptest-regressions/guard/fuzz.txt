@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 600555a0a0df829b7d6abefe36151e96f3a5f7b2da493f027608b7910c5d5e2a # shrinks to operations = [Hold { id: 0, first: 6, last: 0 }, Enter { cell: 5 }, Hold { id: 0, first: 0, last: 5 }]
