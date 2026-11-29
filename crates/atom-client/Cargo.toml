@@ -16,6 +16,7 @@ include = ["src/**/*", "README.md"]
 arc-swap.workspace = true
 atom-core.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

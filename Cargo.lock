@@ -60,6 +60,7 @@ dependencies = [
 name = "atom-api"
 version = "0.0.1"
 dependencies = [
+ "atom-client",
  "atom-core",
  "axum",
  "serde",
@@ -81,6 +82,7 @@ dependencies = [
  "criterion",
  "proptest",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -95,6 +97,25 @@ dependencies = [
 [[package]]
 name = "atom-db"
 version = "0.0.1"
+dependencies = [
+ "atom-client",
+ "atom-core",
+ "atom-router",
+ "criterion",
+ "proptest",
+ "tokio",
+]
+
+[[package]]
+name = "atom-lab"
+version = "0.0.1"
+dependencies = [
+ "atom-client",
+ "atom-core",
+ "atom-router",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "atom-router"
@@ -105,6 +126,7 @@ dependencies = [
  "proptest",
  "rusqlite",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

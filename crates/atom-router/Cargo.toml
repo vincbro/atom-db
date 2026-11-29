@@ -16,6 +16,7 @@ include = ["src/**/*", "README.md"]
 atom-core.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

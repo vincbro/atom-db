@@ -19,7 +19,9 @@ readme = "README.md"
 # unused ones. Expected first: anyhow (atom-cli).
 [workspace.dependencies]
 arc-swap = "1"
+atom-client = { path = "crates/atom-client", version = "=0.0.1" }
 atom-core = { path = "crates/atom-core", version = "=0.0.1" }
+atom-router = { path = "crates/atom-router", version = "=0.0.1" }
 axum = "0.8"
 criterion = "0.8"
 proptest = "1"
@@ -31,7 +33,15 @@ sqlx = { version = "0.8", default-features = false, features = [
   "runtime-tokio",
 ] }
 thiserror = "2"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal"] }
+tokio = { version = "1", features = [
+  "io-util",
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
 
 # Lint policy: CONTRIBUTING.md#lints, and code-standards/rust/STYLE.md for the rules each lint
 # enforces (S-* ids below). A new lint from a toolchain bump is fixed, or

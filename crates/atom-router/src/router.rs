@@ -54,7 +54,8 @@ struct Client {
 /// debug build checks:
 /// - `schema` is the newest version in the store, and a version is written to the
 ///   store before it is `schema` or is returned to be sent.
-/// - `frame` is `schema` encoded as the message every client gets.
+/// - `frame` is `schema` encoded as the message every client gets, and `current`
+///   is the answer to a check from a client that is not behind.
 /// - No client holds, or has acked, a version above `schema`'s.
 /// - No two moves that hold an area (see [`MoveStep::is_active`]) overlap.
 /// - `moves` is what the store holds: a move is stored with its step before the
@@ -68,6 +69,7 @@ pub struct Router<S: Store> {
     config: Config,
     schema: Schema,
     frame: Frame,
+    current: Frame,
     clients: HashMap<ClientId, Client>,
     moves: BTreeMap<MoveId, MoveRecord>,
     confirmed: HashMap<MoveId, HashSet<ClientId>>,
@@ -81,8 +83,9 @@ impl<S: Store> Router<S> {
             return Err(Error::AlreadyInitialised);
         }
         let frame = schema_frame(&schema, config)?;
+        let current = frame_of(&Message::Current)?;
         store.put_schema(&schema, now_ms)?;
-        let router = Self::new(store, config, schema, frame, BTreeMap::new());
+        let router = Self::new(store, config, schema, (frame, current), BTreeMap::new());
         router.check_invariants();
         Ok(router)
     }
@@ -97,12 +100,13 @@ impl<S: Store> Router<S> {
     pub fn open(mut store: S, config: Config, now_ms: u64) -> Result<Self> {
         let schema = store.latest_schema()?.ok_or(Error::NotInitialised)?;
         let frame = schema_frame(&schema, config)?;
+        let current = frame_of(&Message::Current)?;
         let mut moves = BTreeMap::new();
         for record in store.moves()? {
             let record = abort_unfinished(&mut store, record, now_ms)?;
             moves.insert(record.id, record);
         }
-        let router = Self::new(store, config, schema, frame, moves);
+        let router = Self::new(store, config, schema, (frame, current), moves);
         router.check_invariants();
         Ok(router)
     }
@@ -111,7 +115,7 @@ impl<S: Store> Router<S> {
         store: S,
         config: Config,
         schema: Schema,
-        frame: Frame,
+        (frame, current): (Frame, Frame),
         moves: BTreeMap<MoveId, MoveRecord>,
     ) -> Self {
         Self {
@@ -119,6 +123,7 @@ impl<S: Store> Router<S> {
             config,
             schema,
             frame,
+            current,
             clients: HashMap::new(),
             moves,
             confirmed: HashMap::new(),
@@ -207,6 +212,30 @@ impl<S: Store> Router<S> {
         Ok((version < self.schema.version()).then(|| Arc::clone(&self.frame)))
     }
 
+    /// A client that is not registered for pushes asks whether `version` is current:
+    /// it gets the schema if it is behind, and the shared `Current` frame if not.
+    pub fn check(&self, version: Version) -> Result<Frame> {
+        if version > self.schema.version() {
+            return Err(Error::ClientAhead {
+                client: ClientId(0),
+                claimed: version.0,
+                current: self.schema.version().0,
+            });
+        }
+        let frame = if version < self.schema.version() {
+            &self.frame
+        } else {
+            &self.current
+        };
+        Ok(Arc::clone(frame))
+    }
+
+    /// A client has gone: its record is dropped, and it says `Hello` again if it returns.
+    pub fn disconnect(&mut self, client: ClientId) {
+        self.clients.remove(&client);
+        self.check_invariants();
+    }
+
     /// A client asks for its lease to be renewed.
     pub fn renew(&mut self, client: ClientId, now_ms: u64) -> Result<()> {
         self.clients
@@ -276,12 +305,14 @@ impl<S: Store> Router<S> {
     ) -> Result<Option<Frame>> {
         match message {
             Message::Hello { version } => self.hello(client, *version, now_ms),
+            Message::Check { version } => self.check(*version).map(Some),
             Message::Renew => self.renew(client, now_ms).map(|()| None),
             Message::Ack { version } => self.ack(client, *version, now_ms).map(|()| None),
             Message::LockConfirm { id } => self.lock_confirmed(client, MoveId(id.0)).map(|()| None),
-            Message::Schema { .. } | Message::Lock { .. } | Message::Unlock { .. } => {
-                Err(Error::Unexpected)
-            }
+            Message::Schema { .. }
+            | Message::Lock { .. }
+            | Message::Unlock { .. }
+            | Message::Current => Err(Error::Unexpected),
         }
     }
 
@@ -517,7 +548,7 @@ pub(crate) mod tests {
     }
 
     /// One database holding the whole hash space.
-    pub(super) fn first_schema() -> Schema {
+    pub(crate) fn first_schema() -> Schema {
         Schema::new(
             Version(1),
             4,
@@ -709,6 +740,64 @@ pub(crate) mod tests {
                 })
             ),
             "got {ahead:?}"
+        );
+    }
+
+    #[test]
+    fn a_check_gets_the_schema_when_behind_and_the_shared_current_frame_when_not() {
+        let mut router = router();
+        let schema = newer(&router);
+        router.install(schema, 1).unwrap();
+        let behind = router.check(Version(1)).unwrap();
+        assert!(
+            matches!(decoded(&behind), Message::Schema { ttl_ms: 5_000, .. }),
+            "a client at version 1 is sent version 2"
+        );
+        let current = router.check(Version(2)).unwrap();
+        assert!(
+            matches!(decoded(&current), Message::Current),
+            "a client at 2 is current"
+        );
+        assert!(
+            Arc::ptr_eq(&current, &router.check(Version(2)).unwrap()),
+            "every current client gets the same frame"
+        );
+        let ahead = router.check(Version(3));
+        assert!(
+            matches!(
+                ahead,
+                Err(Error::ClientAhead {
+                    claimed: 3,
+                    current: 2,
+                    ..
+                })
+            ),
+            "got {ahead:?}"
+        );
+        assert_eq!(
+            router.lease_end_ms(ClientId(0)),
+            None,
+            "a check registers nobody"
+        );
+    }
+
+    #[test]
+    fn a_client_that_disconnects_is_forgotten_and_is_no_longer_behind() {
+        let mut router = router();
+        router.hello(ClientId(1), Version(1), 0).unwrap();
+        let schema = newer(&router);
+        router.install(schema, 1).unwrap();
+        assert_eq!(router.clients_behind().count(), 1, "client 1 is behind");
+        router.disconnect(ClientId(1));
+        assert_eq!(
+            router.clients_behind().count(),
+            0,
+            "a client that is gone is waited for by no one"
+        );
+        assert_eq!(
+            router.lease_end_ms(ClientId(1)),
+            None,
+            "and its lease is gone"
         );
     }
 

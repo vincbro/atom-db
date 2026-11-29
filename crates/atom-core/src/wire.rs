@@ -33,6 +33,8 @@ const TAG_ACK: u8 = 4;
 const TAG_LOCK: u8 = 5;
 const TAG_LOCK_CONFIRM: u8 = 6;
 const TAG_UNLOCK: u8 = 7;
+const TAG_CHECK: u8 = 8;
+const TAG_CURRENT: u8 = 9;
 
 const REASON_MOVE: u8 = 0;
 const REASON_SPLIT: u8 = 1;
@@ -67,6 +69,12 @@ pub enum Message {
         ttl_ms: u32,
         schema: Schema,
     },
+    /// A client holding `version` asks whether it is current, without being
+    /// registered for pushes. The answer is a `Schema` if it is behind, and
+    /// `Current` if it is not.
+    Check { version: Version },
+    /// The answer to a `Check` from a client that is not behind.
+    Current,
 }
 
 impl Message {
@@ -142,6 +150,11 @@ impl Message {
                 put_u32(out, *ttl_ms);
                 put_schema(out, schema)?;
             }
+            Self::Check { version } => {
+                out.push(TAG_CHECK);
+                put_u64(out, version.0);
+            }
+            Self::Current => out.push(TAG_CURRENT),
         }
         Ok(())
     }
@@ -172,6 +185,10 @@ impl Message {
                 ttl_ms: reader.read_u32()?,
                 schema: reader.read_schema()?,
             },
+            TAG_CHECK => Self::Check {
+                version: Version(reader.read_u64()?),
+            },
+            TAG_CURRENT => Self::Current,
             tag => return Err(Error::UnknownTag(tag)),
         };
         match reader.bytes.len() {
@@ -467,6 +484,10 @@ mod tests {
                 ttl_ms: 5_000,
                 schema: schema(),
             },
+            Message::Check {
+                version: Version(4),
+            },
+            Message::Current,
         ]
     }
 

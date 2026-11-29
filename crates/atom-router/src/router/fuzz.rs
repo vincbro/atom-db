@@ -7,7 +7,7 @@
 
 use std::{collections::HashMap, fmt::Display, result};
 
-use atom_core::{Area, Cell, Database, Reason, RouteHash};
+use atom_core::{Area, Cell, Database, Message, Reason, RouteHash};
 use proptest::{collection, prelude::*, test_runner::TestCaseError};
 
 use super::{tests::first_schema, *};
@@ -37,6 +37,12 @@ enum Operation {
     Ack {
         client: u64,
         version: u64,
+    },
+    Check {
+        version: u64,
+    },
+    Disconnect {
+        client: u64,
     },
     Renew {
         client: u64,
@@ -72,6 +78,8 @@ fn operation() -> impl Strategy<Value = Operation> {
         3 => (0..4_u64, 0..8_u64).prop_map(|(client, version)| Operation::Hello { client, version }),
         3 => (0..4_u64, 0..8_u64).prop_map(|(client, version)| Operation::Ack { client, version }),
         1 => (0..4_u64).prop_map(|client| Operation::Renew { client }),
+        2 => (0..8_u64).prop_map(|version| Operation::Check { version }),
+        2 => (0..4_u64).prop_map(|client| Operation::Disconnect { client }),
         3 => (0..CELLS, 0..CELLS).prop_map(|(first, last)| Operation::BeginMove { first, last }),
         3 => (any::<usize>(), step()).prop_map(|(index, step)| Operation::Advance { index, step }),
         2 => any::<usize>().prop_map(|index| Operation::Unlock { index }),
@@ -154,6 +162,11 @@ impl Harness {
                     "only a known client renews"
                 );
             }
+            Operation::Check { version } => self.check(version)?,
+            Operation::Disconnect { client } => {
+                self.router().disconnect(ClientId(client));
+                self.model.clients.remove(&client);
+            }
             Operation::BeginMove { first, last } => self.begin_move(area(first, last), now)?,
             Operation::Advance { index, step } => self.advance(index, step, now)?,
             Operation::Unlock { index } => self.unlock(index, now)?,
@@ -199,6 +212,27 @@ impl Harness {
         };
         result.map_err(fail)?;
         *held = (*held).max(version);
+        Ok(())
+    }
+
+    fn check(&mut self, version: u64) -> Outcome {
+        let result = self.router().check(Version(version));
+        if version > self.model.version {
+            prop_assert!(
+                matches!(result, Err(Error::ClientAhead { .. })),
+                "ahead is refused, got {result:?}"
+            );
+            return Ok(());
+        }
+        let frame = result.map_err(fail)?;
+        let Ok(Some((message, _))) = Message::decode(&frame) else {
+            return Err(TestCaseError::fail("the router sends whole, valid frames"));
+        };
+        prop_assert_eq!(
+            matches!(message, Message::Schema { .. }),
+            version < self.model.version,
+            "the schema goes only to a client that is behind"
+        );
         Ok(())
     }
 
@@ -301,6 +335,14 @@ impl Harness {
             .map(|(id, step, _)| (*id, *step))
             .collect();
         prop_assert_eq!(held, expected, "the moves");
+        for client in 0..4_u64 {
+            let known = self.router().lease_end_ms(ClientId(client)).is_some();
+            prop_assert_eq!(
+                known,
+                self.model.clients.contains_key(&client),
+                "who the router remembers"
+            );
+        }
         let versions: Vec<_> = self
             .router()
             .audit()
