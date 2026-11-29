@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Summarise the raw runs under results/ and write the medians into results.yaml.
+
+A run passes a rate when at least 99 percent of the requests that should have been made
+succeeded (a failed request, or an arrival that k6 had no free VU for, counts as a failure)
+and p95 is under 250 ms. The capacity of a system is the highest rate whose median over its
+runs passes with every lower rate passing too: the first failing rate ends the search, so a lucky
+median above the knee never counts. Only the measured phase counts; the warm-up is in the raw files and nowhere else.
+
+    bench/report.py single                     # print the table
+    bench/report.py single --load-rps 400      # also fill capacity and latency in results.yaml
+"""
+
+import argparse
+import json
+import re
+import statistics
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+YAML = ROOT / "writeups" / "essay" / "data" / "results.yaml"
+MIN_SUCCESS = 0.99
+MAX_P95_MS = 250.0
+
+
+def read_run(directory):
+    meta = json.loads((directory / "meta.json").read_text())
+    metrics = json.loads((directory / "k6.json").read_text())["metrics"]
+    duration = metrics["http_req_duration{phase:measure}"]["values"]
+    failed = metrics["http_req_failed{phase:measure}"]["values"]
+    requests = metrics["http_reqs{phase:measure}"]["values"]["count"]
+    dropped = metrics.get("dropped_iterations{phase:measure}", {"values": {"count": 0}})["values"]["count"]
+    wanted = requests + dropped
+    # `passes` of a Rate counts the true samples, and for http_req_failed true is a failure.
+    success = (requests - failed["passes"]) / wanted if wanted else 0.0
+    return {
+        "success": success, "dropped": dropped, "requests": requests,
+        "p50": duration["med"], "p95": duration["p(95)"], "p99": duration["p(99)"],
+        "meta": meta, "resources": resources(directory / "samples.csv", meta["warmup_s"]),
+    }
+
+
+def resources(path, warmup):
+    """Mean CPU (percent of one core, so up to 200 for 2 CPUs) and peak memory in MB per container over the measured phase."""
+    if not path.exists():
+        return {}
+    cpu, mem, connections = defaultdict(list), defaultdict(list), []
+    for line in path.read_text().splitlines()[1:]:
+        t, name, c, m, _rx, _tx, conns = line.split(",")
+        if float(t) < warmup:
+            continue
+        cpu[name].append(float(c))
+        mem[name].append(float(m))
+        connections.append(int(conns))
+    return {name: {"cpu": statistics.mean(cpu[name]), "mem": max(mem[name])} for name in cpu} | {
+        "connections": max(connections, default=0)
+    }
+
+
+def median(runs, key):
+    return statistics.median(run[key] for run in runs)
+
+
+def passes(runs):
+    return median(runs, "success") >= MIN_SUCCESS and median(runs, "p95") < MAX_P95_MS
+
+
+def set_value(text, section, pattern, replacement):
+    """Replace `pattern` once inside the top-level `section:` block, keeping the comments."""
+    block = re.search(rf"^{section}:.*?(?=^\S|\Z)", text, re.S | re.M)
+    if not block:
+        sys.exit(f"results.yaml has no section {section}")
+    new, count = re.subn(pattern, replacement, block.group(0), count=1, flags=re.M)
+    if count != 1:
+        sys.exit(f"results.yaml: no match for {pattern!r} in {section}")
+    return text[: block.start()] + new + text[block.end():]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("system")
+    parser.add_argument("--load-rps", type=int, help="the rate whose latency goes into results.yaml")
+    parser.add_argument("--results", type=Path, default=ROOT / "results")
+    args = parser.parse_args()
+
+    levels = {}
+    for rate_dir in sorted((args.results / args.system).glob("rate-*"), key=lambda p: int(p.name[5:])):
+        runs = [read_run(d) for d in sorted(rate_dir.glob("run-*")) if (d / "k6.json").exists()]
+        if runs:
+            levels[int(rate_dir.name[5:])] = runs
+    if not levels:
+        sys.exit(f"no runs under {args.results / args.system}")
+
+    print(f"{'rate':>6} {'runs':>4} {'success':>8} {'p50':>7} {'p95':>7} {'p99':>7} {'dropped':>8}  pass")
+    for rate, runs in levels.items():
+        print(f"{rate:>6} {len(runs):>4} {median(runs, 'success'):>8.2%} {median(runs, 'p50'):>7.1f} "
+              f"{median(runs, 'p95'):>7.1f} {median(runs, 'p99'):>7.1f} {median(runs, 'dropped'):>8.0f}  "
+              f"{'yes' if passes(runs) else 'no'}")
+    capacity = None
+    for rate, runs in levels.items():
+        if not passes(runs):
+            break
+        capacity = rate
+    print(f"\ncapacity: {capacity if capacity is not None else 'below the lowest rate tried'} requests/s")
+    if args.load_rps is None:
+        return
+
+    if args.load_rps not in levels:
+        sys.exit(f"no runs at {args.load_rps} requests/s")
+    latency = levels[args.load_rps]
+    meta = latency[0]["meta"]
+    text = YAML.read_text()
+    if capacity is not None:
+        text = set_value(text, "capacity", rf"^  {args.system}: (?:null|\d+)", f"  {args.system}: {capacity}")
+    text = set_value(text, "latency", r"^  load_rps: .*", f"  load_rps: {args.load_rps}")
+    text = set_value(
+        text, "latency", rf"^  {args.system}: \{{.*\}}",
+        f"  {args.system}: {{ p50: {median(latency, 'p50'):.1f}, p95: {median(latency, 'p95'):.1f}, p99: {median(latency, 'p99'):.1f} }}",
+    )
+    text = set_value(text, "environment", r"^  postgres_version: .*", f"  postgres_version: \"{re.search(r'PostgreSQL\) (\d+(?:\.\d+)*)', meta['postgres']).group(1)}\"")
+    text = set_value(text, "environment", r"^  k6_version: .*", f"  k6_version: \"{meta['k6'].split()[1].lstrip('v')}\"")
+    YAML.write_text(text)
+    print(f"wrote {YAML.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

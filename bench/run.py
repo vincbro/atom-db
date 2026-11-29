@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Run the k6 workload at stepped rates and keep every raw result.
+
+For each rate and each run: reset the data (the seed is deterministic, so every run starts
+from the same rows), restart the API, run bench/workload.js while sampling CPU, memory,
+network and database connections per container, and write it all to
+results/<system>/rate-<rate>/run-<n>/. Nothing is summarised here; bench/report.py does that.
+
+The runs must be repeatable from the commit recorded in meta.json, so a tree with uncommitted
+changes outside results/ is refused unless --allow-dirty is given (and then meta.json says so).
+
+CPU in samples.csv is docker's percentage of one core: a container limited to 2 CPUs peaks at 200.
+
+    bench/run.py single --rates 200,400,800 --runs 5
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra" / "docker-compose.yml")]
+DATABASE_URL = "postgres://atom:atom@localhost:55432/atom"
+SEED_BINARY = ROOT / "target" / "dist" / "atom-api"
+SAMPLE_FIELDS = ("t_s", "container", "cpu_percent", "mem_mb", "net_rx_mb", "net_tx_mb", "connections")
+
+
+def run(command, **kwargs):
+    return subprocess.run(command, check=True, text=True, capture_output=True, **kwargs).stdout
+
+
+def dirty():
+    """True when anything but the raw results differs from HEAD."""
+    return bool(run(["git", "-C", str(ROOT), "status", "--porcelain", "--", ".", ":!results"]).strip())
+
+
+def megabytes(text):
+    """'12.5MiB', '1.2kB' or '3GB' as megabytes."""
+    text = text.strip()
+    units = {"B": 1e-6, "kB": 1e-3, "KiB": 1.024e-3, "MB": 1.0, "MiB": 1.048576, "GB": 1e3, "GiB": 1073.741824}
+    for unit in sorted(units, key=len, reverse=True):
+        if text.endswith(unit):
+            return float(text[: -len(unit)]) * units[unit]
+    raise ValueError(f"unknown size {text!r}")
+
+
+class Sampler(threading.Thread):
+    """Samples every container of the compose project until stopped."""
+
+    def __init__(self, started):
+        super().__init__(daemon=True)
+        self.started = started
+        self.stop = threading.Event()
+        self.rows = []
+        self.names = run(COMPOSE + ["ps", "--format", "{{.Name}}"]).split()
+
+    def connections(self):
+        out = run(COMPOSE + ["exec", "-T", "db", "psql", "-U", "atom", "-d", "atom", "-tAc",
+                             "SELECT count(*) FROM pg_stat_activity WHERE datname = 'atom'"])
+        return int(out.strip())
+
+    def run(self):
+        # One sample takes about two seconds (docker stats), and the sampler starts a moment
+        # before k6 does, so the warm-up cutoff in report.py is off by about a second.
+        while not self.stop.is_set():
+            out = run(["docker", "stats", "--no-stream", "--format", "{{json .}}", *self.names])
+            now = time.monotonic() - self.started
+            connections = self.connections()
+            for line in out.splitlines():
+                stat = json.loads(line)
+                used = stat["MemUsage"].split("/")[0]
+                rx, tx = stat["NetIO"].split("/")
+                self.rows.append((round(now, 1), stat["Name"], float(stat["CPUPerc"].rstrip("%")),
+                                  round(megabytes(used), 1), round(megabytes(rx), 3),
+                                  round(megabytes(tx), 3), connections))
+
+    def write(self, path):
+        with open(path, "w") as file:
+            file.write(",".join(SAMPLE_FIELDS) + "\n")
+            for row in self.rows:
+                file.write(",".join(str(value) for value in row) + "\n")
+
+
+def reset(args):
+    """The same rows, a fresh API process with empty pools and caches."""
+    run([str(SEED_BINARY), "seed", "--database-url", DATABASE_URL, "--customers", str(args.customers)])
+    run(COMPOSE + ["restart", "api"])
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"{args.base_url}/health", timeout=2) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            time.sleep(0.5)
+    sys.exit("the API did not become healthy within 60 s after the reset")
+
+
+def measure(args, rate, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    reset(args)
+    started = time.monotonic()
+    sampler = Sampler(started)
+    sampler.start()
+    # k6 exits non-zero when a threshold fails, which is a result and not an error.
+    process = subprocess.run(
+        ["k6", "run", "--quiet", str(ROOT / "bench" / "workload.js")],
+        env={**os.environ,"RATE": str(rate), "BASE_URL": args.base_url,
+             "CUSTOMERS": str(args.customers), "WARMUP": f"{args.warmup}s",
+             "DURATION": f"{args.duration}s", "WRITE_SHARE": str(args.write_share),
+             "SUMMARY": str(directory / "k6.json")},
+        text=True, capture_output=True,
+    )
+    sampler.stop.set()
+    sampler.join()
+    sampler.write(directory / "samples.csv")
+    (directory / "k6.log").write_text(process.stdout + process.stderr)
+    (directory / "meta.json").write_text(json.dumps({
+        "system": args.system, "rate": rate, "warmup_s": args.warmup, "duration_s": args.duration,
+        "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
+        "commit": run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).strip(), "dirty": dirty(),
+        "k6": run(["k6", "version"]).strip(), "postgres": run(COMPOSE + ["exec", "-T", "db", "postgres", "-V"]).strip(),
+    }, indent=2) + "\n")
+    if not (directory / "k6.json").exists():
+        sys.exit(f"k6 produced no summary:\n{process.stderr}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("system", help="label of the system under test: single, pull or push")
+    parser.add_argument("--rates", required=True, help="comma-separated requests per second, in order")
+    parser.add_argument("--runs", type=int, default=5, help="runs per rate (runs_per_level)")
+    parser.add_argument("--warmup", type=int, default=30, help="seconds before the measured part")
+    parser.add_argument("--duration", type=int, default=60, help="seconds of the measured part")
+    parser.add_argument("--customers", type=int, default=100_000)
+    parser.add_argument("--write-share", type=float, default=0.15)
+    parser.add_argument("--base-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--results", type=Path, default=ROOT / "results")
+    parser.add_argument("--allow-dirty", action="store_true", help="measure a tree with uncommitted changes")
+    args = parser.parse_args()
+    if dirty() and not args.allow_dirty:
+        sys.exit("uncommitted changes: commit them so the recorded commit reproduces the run, or pass --allow-dirty")
+    if not SEED_BINARY.exists():
+        sys.exit("build the measured binaries first: just dist")
+    run(COMPOSE + ["up", "-d", "--build", "--wait"])
+    for rate in (int(part) for part in args.rates.split(",")):
+        for number in range(1, args.runs + 1):
+            directory = args.results / args.system / f"rate-{rate}" / f"run-{number}"
+            print(f"{args.system} rate {rate} run {number}/{args.runs}", flush=True)
+            measure(args, rate, directory)
+
+
+if __name__ == "__main__":
+    main()
