@@ -90,10 +90,29 @@ Each row stores a fixed-width 64-bit `route_hash`, so a range is one contiguous,
 
 The router is a single instance, so there is no leader and no election. Its state lives in its own embedded SQLite file, not in one of the customer databases, which would need an Atom table there and tie the router to a database it moves data in. The storage is a `Store` trait with an in-memory implementation for tests and SQLite as the default.
 
-- **Persisted:** the registered databases, every schema version, the move journal (the step each move has reached) and the audit log of versions and acks.
+- **Persisted:** the registered databases (the directory inside every schema version), every schema version, the move journal (the step each move has reached) and the audit log of versions and acks.
 - **Not persisted:** leases, connections and renewal times. They are rebuilt from `Hello(version)` after a restart, and renewals never touch the disk.
 - **Corrupt store:** the router refuses to start. It never starts empty, because an empty router would forget every database and version.
 - **Order:** a new version is written before it is sent, so a restarted router never reuses or lowers a version. "Unlock sent" is journaled before it is sent. A move that was in flight at a restart is aborted, and a range is only pruned when the journal shows the unlock was persisted and acked or lapsed.
+
+### Wire protocol
+
+Messages between the router and a client are length-prefixed frames: a `u32` byte length, then one message that starts with a one-byte tag. All integers are big-endian and fixed width, so a message is read with no parsing state and no allocation beyond the schema it carries. There is no serialization dependency: `atom-core` writes and reads the bytes itself.
+
+| Tag | Message | Direction | Fields |
+| --- | --- | --- | --- |
+| 1 | `Hello` | client to router | `version` |
+| 2 | `Schema` | router to client | `ttl_ms`, the schema |
+| 3 | `Renew` | client to router | none |
+| 4 | `Ack` | client to router | `version` |
+| 5 | `Lock` | router to client | `lock id`, first and last cell, reason (`Move` or `Split`), `timeout_ms` |
+| 6 | `LockConfirm` | client to router | `lock id` |
+| 7 | `Unlock` | router to client | `lock id`, `ttl_ms`, the schema |
+
+- The schema is sent whole: version, lock bits, routes, overrides (sorted by hash, so the same schema always gives the same bytes) and the database directory, where a removed database is a hole so ids stay put.
+- A frame is at most 16 MiB. `decode` answers "not all here yet" for a frame that is still arriving, and an error for bytes that can never be a message. A decoder returns an error on a short frame, an unknown tag, a length over the limit, trailing bytes or a corrupt schema, and never panics. A received schema is rebuilt with `Schema::new`, so it passes `validate` like a schema from the store.
+- The lock timeout is carried in `Lock`, in milliseconds, so the router and every client count the same value and it can differ per move.
+- `Unlock` names the lock it releases. A client installs the schema only if it is strictly newer, but it always releases that lock and always sends `Ack` with the version it now has, so a repeated or reordered `Unlock` is harmless and the move can still finish. `Unlock` for a lock the client does not hold is answered with `Ack` and nothing else.
 
 ### Range locks
 

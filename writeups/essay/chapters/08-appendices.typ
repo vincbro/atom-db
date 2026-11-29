@@ -17,19 +17,19 @@ The source code is in the repository `vincbro/atom-db`. Raw data, test scripts, 
     header: ([Message], [Meaning]),
     rows: (
       ([`Hello(version)`], [The instance connects and states its current routing version.]),
-      ([`Schema(version, ttl)`], [The router sends a routing table and a new lease.]),
+      ([`Schema(ttl, schema)`], [The router sends a routing table and a new lease.]),
       ([`Renew`], [The instance requests renewal of the lease (heartbeat).]),
       ([`Ack(version)`], [The instance confirms that a version is installed.]),
-      ([`Lock(range)`], [The router asks the instance to hold writes to the range.]),
-      ([`LockConfirm`], [The instance has no in-flight writes to the range.]),
-      ([`Unlock(schema)`], [The router releases the lock and sends a new table.]),
+      ([`Lock(id, cells, reason, timeout)`], [The router asks the instance to hold writes to the cells for at most the timeout.]),
+      ([`LockConfirm(id)`], [The instance holds the lock and has no in-flight writes to its cells.]),
+      ([`Unlock(id, ttl, schema)`], [The router releases the lock and sends a new table.]),
     ),
   ),
   caption: [Messages between the router and an API instance.],
   kind: table,
 ) <tab-protocol>
 
-#todo[Check the list against the protocol in `atom-core` once it is written.]
+The messages match `atom_core::wire::Message`: length-prefixed frames, a one-byte tag and big-endian fixed-width fields, with no serialization library.
 
 == Appendix C: Test configuration
 
