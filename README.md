@@ -163,7 +163,7 @@ shard that does not own the key.
 │   └── essay/               The final essay (Typst): Examensrapport.typ, chapters/, data/ (results, baseline), refs.yml
 ├── code-standards/          Submodule: shared style (S-…) and performance (P-…) rules, review and commit skills
 ├── STANDARDS.local.md       What is specific to Atom: gate, hot paths, overrides
-├── docs/                    Design notes, protocol spec, decisions    (planned)
+├── docs/                    The book (mdBook): concepts, reference, guides
 ├── crates/                  Rust workspace (may move to its own repo) (planned)
 │   ├── atom-core/           Shared types: RouteHash, routing schema, wire/admin protocol, checksum tree
 │   ├── atom-client/         Library for applications: local routing, leases, lock handshake, write guards

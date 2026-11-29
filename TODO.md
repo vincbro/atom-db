@@ -100,6 +100,7 @@ The dates table below is the original one from 2026-11-19 and has not been re-pl
   - [ ] Chapter 6 (comparison with Neki and Citus) from `data/baseline.yaml` and the scaling run. Check the 6.13 versus 6.06 ms note in `baseline.yaml` against the source.
   - [ ] Sources of error from the real runs: noise between runs, warm-up, k6 limits, the single machine, many clients in one process.
   - [ ] Review pass of method, results, conclusions and error sources (the plan's week 10), then `just essay` and hand in the PDF.
+- [ ] **Documentation book** (added 2026-11-29, outside the signed plan, so the first thing to drop if time runs out). `docs/` is an mdBook, published to GitHub Pages by `.github/workflows/docs.yml`. Each step adds its chapter in the same change that builds it: push and pull (5) need the router server and the client connection documented, leases (6), range locks in the client (7) and the shard move (8) each replace a row of `docs/src/status.md`. Needs the repository setting Pages > Source = GitHub Actions once.
 - [ ] **Throughout.** `just check` is green at every commit. Each speedup claims a benchmark in its commit body (P-MEASURE). Run `review` on every step before it counts as done. Commits follow `code-standards/COMMITS.md` S-COMMITS.
 
 ## Cut line, in order

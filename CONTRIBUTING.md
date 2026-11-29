@@ -18,7 +18,7 @@ Run `just` on its own to list every recipe.
 
 The Rust workspace lives in `crates/`, one flat folder per crate:
 
-- `atom-core`: shared types: `ShardHash`, routing schema, wire and admin protocol, checksum tree. No I/O.
+- `atom-core`: shared types: `RouteHash`, routing schema, wire and admin protocol, checksum tree. No I/O.
 - `atom-client`: the library applications use: local routing, leases, lock handshake, write guards.
 - `atom-router`: the library router authors use: schema, leases, locks and the shard-move orchestrator, with an admin API and traits to plug in storage and data movement.
 - `atom-cli`: the operator CLI as a library (commands, argument parsing, admin client) plus a thin `main.rs` that installs the `atdb` binary. Only `main.rs` uses `anyhow`.
@@ -26,7 +26,7 @@ The Rust workspace lives in `crates/`, one flat folder per crate:
 
 `atom-client` and `atom-router` depend on `atom-core` and never on each other. `atom-cli` depends on `atom-core` only. Every crate publishes only Rust code (`include` in its manifest), never the writeups or docs.
 
-Every crate inherits its version, edition, lints and shared dependencies from the root `Cargo.toml`. Other top-level folders: `writeups/` (project plan and essay), `docs/` (guides and design notes), `bench/` (k6 scripts), `infra/` (docker-compose) and `results/` (raw data).
+Every crate inherits its version, edition, lints and shared dependencies from the root `Cargo.toml`. Other top-level folders: `writeups/` (project plan and essay), `docs/` (the book: concepts, reference and guides, built with mdBook; see [Documentation](#documentation)), `bench/` (k6 scripts), `infra/` (docker-compose) and `results/` (raw data).
 
 ## Style
 
@@ -41,6 +41,12 @@ To check a change against the rules tools can't enforce, ask your coding agent t
 ## Before you push
 
 `just check` needs to pass before you push. It checks formatting, clippy and rustdoc warnings, tests, and dependencies (below). On a pull request, CI also checks every commit message (see [Commits](#commits)).
+
+## Documentation
+
+The book lives in `docs/` and is built with [mdBook](https://rust-lang.github.io/mdBook/) (`cargo install mdbook`). `just book` serves it locally and rebuilds as you edit, and `just book-build` writes the site to `docs/book/`. A pull request that touches `docs/` checks that the book builds, and a push to main publishes it to GitHub Pages.
+
+Write a chapter in the same change that builds what it describes, and document only what exists: a design that is not built belongs on the status page. Examples that are not complete programs are marked `rust,ignore`, so check by hand that they match the code.
 
 ## Benchmarks
 

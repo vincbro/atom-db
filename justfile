@@ -189,3 +189,11 @@ load system rates *args: dist
 # Summarise results/<system>, print the capacity, and with --load-rps N fill results.yaml
 report system *args:
     python3 -I bench/report.py {{ system }} {{ args }}
+
+# Build the book in docs/ and serve it on http://localhost:3000, rebuilding as you edit
+book:
+    mdbook serve docs --open
+
+# Build the book into docs/book
+book-build:
+    mdbook build docs
