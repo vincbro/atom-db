@@ -1,0 +1,86 @@
+# Atom measurements. Every number the essay reports about Atom comes from this
+# file. `null` means "not measured yet": the essay then prints a dashed box
+# (tables, text) or an empty "ej mätt" bar (charts), so nothing is ever invented.
+#
+# To fill in: replace a `null` with the number and rebuild with `just essay`.
+# Units are in the comments. Keep the structure, since the chapters read it by name.
+# Raw runs belong under results/ in the repo; this file holds the medians.
+
+# ------------------------------------------------------------------ Test environment
+environment:
+  vm_cores: null # per server
+  vm_memory_gb: null # per server
+  postgres_version: "17.6"
+  k6_version: "2.4.0"
+  runs_per_level: 5 # from the method; change if it changes
+
+# ------------------------------------------------------- Capacity (requests/second)
+# Highest load with >= 99 % successful requests and p95 < 250 ms.
+capacity:
+  single: 7000
+  pull: null
+  push: null
+
+# Latency in ms at one fixed load, the same for all three solutions.
+latency:
+  load_rps: 4000
+  single: { p50: 0.7, p95: 4.4, p99: 37.4 }
+  pull: { p50: null, p95: null, p99: null }
+  push: { p50: null, p95: null, p99: null }
+
+# ------------------------------------------- Scaling with the number of databases
+# Push model, capacity (requests/second) per number of PostgreSQL shards.
+# The first row is the baseline that efficiency is measured against.
+scaling:
+  - { shards: 1, qps: null }
+  - { shards: 2, qps: null }
+  - { shards: 4, qps: null }
+
+# Cost of the routing step itself, measured in isolation (microbenchmark).
+routing:
+  local_lookup_ns: null # one local lookup in the client, median
+  pull_check_ms: null # one version check against the router, median
+
+# ------------------------------------------------------------ Router resource use
+# At 70 % of capacity, per number of API instances. CPU in percent, memory in MB.
+router_resources:
+  - { instances: 2, push_cpu: null, pull_cpu: null, push_mem: null, pull_mem: null }
+  - { instances: 4, push_cpu: null, pull_cpu: null, push_mem: null, pull_mem: null }
+  - { instances: 8, push_cpu: null, pull_cpu: null, push_mem: null, pull_mem: null }
+  - { instances: 16, push_cpu: null, pull_cpu: null, push_mem: null, pull_mem: null }
+
+# ------------------------------------------------------------ Propagation (push)
+# Milliseconds until every instance has installed and acknowledged a new version.
+propagation:
+  - { instances: 4, p50: null, p95: null, max: null }
+  - { instances: 16, p50: null, p95: null, max: null }
+  - { instances: 64, p50: null, p95: null, max: null }
+
+# --------------------------------------------------- Leases and router outage
+# Per lease length (seconds): longest wait before a move can start, and the share
+# of requests that succeed during a router outage with strict TTL (percent).
+clients: null # number of clients behind the renewal rate
+outage_seconds: 60
+ttl:
+  - { seconds: 1, wait_s: null, outage_success: null }
+  - { seconds: 5, wait_s: null, outage_success: null }
+  - { seconds: 15, wait_s: null, outage_success: null }
+
+# --------------------------------------------------------------------- Shard move
+move:
+  rows: null
+  runs: null
+  lost_writes: null # across all runs
+  wrong_shard_writes: null # across all runs
+  held_writes_max: null # most writes waiting at the lock in one run
+  lock_ms_p50: null
+  lock_ms_max: null
+  # Time per step, in seconds unless the field name says ms.
+  step_copy_s: null
+  step_converge_s: null
+  rounds_rows: [null, null, null] # rows re-copied in each convergence round
+  step_lock_ms: null
+  step_final_ms: null
+  step_unlock_ms: null
+  step_prune_s: null
+  total_s: null

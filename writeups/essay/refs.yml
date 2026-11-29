@@ -1,0 +1,82 @@
+# Bibliography in Hayagriva format. Cite with @key in the text.
+# Check every entry (year, edition, ISBN, URL, access date) before the essay is handed in.
+
+planetscale-neki-2026:
+  type: web
+  title: "118 million queries per second on Neki"
+  author: ["Poinsard, Florent", "Pourtahmasbi, Hirad"]
+  date: 2026-09-11
+  publisher: PlanetScale
+  url:
+    value: https://planetscale.com/blog/118-million-queries-per-second-on-neki
+    date: 2026-11-09
+
+kleppmann-2017:
+  type: book
+  title: "Designing Data-Intensive Applications"
+  author: "Kleppmann, Martin"
+  date: 2017
+  publisher: "O'Reilly Media"
+  serial-number:
+    isbn: "9781449373320"
+
+gray-cheriton-1989:
+  type: article
+  title: "Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency"
+  author: ["Gray, Cary G.", "Cheriton, David R."]
+  date: 1989
+  parent:
+    type: proceedings
+    title: "Proceedings of the 12th ACM Symposium on Operating Systems Principles"
+    publisher: ACM
+
+merkle-1987:
+  type: article
+  title: "A Digital Signature Based on a Conventional Encryption Function"
+  author: "Merkle, Ralph C."
+  date: 1987
+  parent:
+    type: proceedings
+    title: "Advances in Cryptology: CRYPTO '87"
+    publisher: Springer
+
+karger-1997:
+  type: article
+  title: "Consistent Hashing and Random Trees: Distributed Caching Protocols for Relieving Hot Spots on the World Wide Web"
+  author: ["Karger, David", "Lehman, Eric", "Leighton, Tom", "Panigrahy, Rina", "Levine, Matthew", "Lewin, Daniel"]
+  date: 1997
+  parent:
+    type: proceedings
+    title: "Proceedings of the 29th ACM Symposium on Theory of Computing"
+    publisher: ACM
+
+klabnik-nichols-2023:
+  type: book
+  title: "The Rust Programming Language"
+  author: ["Klabnik, Steve", "Nichols, Carol"]
+  date: 2023
+  publisher: "No Starch Press"
+
+nethercote-perf-book:
+  type: web
+  title: "The Rust Performance Book"
+  author: "Nethercote, Nicholas"
+  url: https://nnethercote.github.io/perf-book/
+
+postgresql-docs:
+  type: web
+  title: "PostgreSQL Documentation"
+  publisher: "PostgreSQL Global Development Group"
+  url: https://www.postgresql.org/docs/
+
+citus-docs:
+  type: web
+  title: "Citus Documentation"
+  publisher: "Citus Data"
+  url: https://docs.citusdata.com/
+
+k6-docs:
+  type: web
+  title: "k6 Documentation"
+  publisher: "Grafana Labs"
+  url: https://grafana.com/docs/k6/
