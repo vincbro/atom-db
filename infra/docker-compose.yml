@@ -40,3 +40,52 @@ services:
       - "127.0.0.1:3000:3000"
     cpus: 2
     mem_limit: 1g
+
+  # The push and pull systems add a router and an API that asks it where a customer
+  # lives. Run one at a time (they share host port 3000):
+  #
+  #   docker compose --profile push up -d --build db router api-push
+  #   docker compose --profile pull up -d --build db router api-pull
+  router:
+    profiles: ["push", "pull"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    entrypoint: ["atom-router"]
+    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--database", "a=postgres://atom:atom@db:5432/atom"]
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:7000:7000"
+    cpus: 2
+    mem_limit: 1g
+
+  api-push:
+    profiles: ["push"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    depends_on:
+      - router
+    restart: on-failure
+    command: ["serve", "--routing", "push", "--router", "router:7000", "--listen", "0.0.0.0:3000", "--connections", "32"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    cpus: 2
+    mem_limit: 1g
+
+  api-pull:
+    profiles: ["pull"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    depends_on:
+      - router
+    restart: on-failure
+    command: ["serve", "--routing", "pull", "--router", "router:7000", "--pull-connections", "16", "--listen", "0.0.0.0:3000", "--connections", "32"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    cpus: 2
+    mem_limit: 1g
+

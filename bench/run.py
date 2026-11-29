@@ -25,7 +25,15 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra" / "docker-compose.yml")]
+COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra" / "docker-compose.yml"),
+           "--profile", "push", "--profile", "pull"]
+# What each system runs. Only these services are started, so the others never answer on port 3000.
+SERVICES = {
+    "single": ["db", "api"],
+    "push": ["db", "router", "api-push"],
+    "pull": ["db", "router", "api-pull"],
+}
+API_SERVICES = ["api", "api-push", "api-pull", "router"]
 DATABASE_URL = "postgres://atom:atom@localhost:55432/atom"
 SEED_BINARY = ROOT / "target" / "dist" / "atom-api"
 SAMPLE_FIELDS = ("t_s", "container", "cpu_percent", "mem_mb", "net_rx_mb", "net_tx_mb", "connections")
@@ -87,10 +95,25 @@ class Sampler(threading.Thread):
                 file.write(",".join(str(value) for value in row) + "\n")
 
 
+def wait_healthy(args):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"{args.base_url}/health", timeout=2) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            time.sleep(0.5)
+    sys.exit("the API did not become healthy within 120 s")
+
+
 def reset(args):
     """The same rows, a fresh API process with empty pools and caches."""
     run([str(SEED_BINARY), "seed", "--database-url", DATABASE_URL, "--customers", str(args.customers)])
-    run(COMPOSE + ["restart", "api"])
+    services = SERVICES[args.system]
+    # the router first, so the API finds it; the API retries until it does
+    restart = [service for service in services if service != "db"]
+    run(COMPOSE + ["restart", *restart])
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         try:
@@ -133,7 +156,7 @@ def measure(args, rate, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("system", help="label of the system under test: single, pull or push")
+    parser.add_argument("system", choices=sorted(SERVICES), help="the system under test")
     parser.add_argument("--rates", required=True, help="comma-separated requests per second, in order")
     parser.add_argument("--runs", type=int, default=5, help="runs per rate (runs_per_level)")
     parser.add_argument("--warmup", type=int, default=30, help="seconds before the measured part")
@@ -148,7 +171,11 @@ def main():
         sys.exit("uncommitted changes: commit them so the recorded commit reproduces the run, or pass --allow-dirty")
     if not SEED_BINARY.exists():
         sys.exit("build the measured binaries first: just dist")
-    run(COMPOSE + ["up", "-d", "--build", "--wait"])
+    services = SERVICES[args.system]
+    stray = [service for service in API_SERVICES if service not in services]
+    run(COMPOSE + ["stop", *stray])
+    run(COMPOSE + ["up", "-d", "--build", *services])
+    wait_healthy(args)
     for rate in (int(part) for part in args.rates.split(",")):
         for number in range(1, args.runs + 1):
             directory = args.results / args.system / f"rate-{rate}" / f"run-{number}"
