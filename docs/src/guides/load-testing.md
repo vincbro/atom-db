@@ -16,11 +16,15 @@ The requests are the [reference system's](reference-system.md): 15 percent start
 # measure the single database at stepped rates, five runs each
 just load single 4000,7000,8000,9000 --runs 5
 
+# the same load against the push and the pull system
+just load push 4000,7000,8000,9000 --runs 5
+just load pull 4000,7000,8000,9000 --runs 5
+
 # print the median per rate and the capacity, and fill results.yaml
 just report single --load-rps 4000
 ```
 
-Before **every** run the runner re-seeds the database (the seed is deterministic) and restarts the API, so every run starts from the same rows with empty pools and caches. During the run it samples CPU, memory, network and connection counts for every container.
+Before **every** run the runner re-seeds the database (the seed is deterministic) and restarts the API, and for push and pull the router too, so every run starts from the same rows with empty pools and caches. During the run it samples CPU, memory, network and connection counts for every container.
 
 The runner refuses a tree with uncommitted changes (`--allow-dirty` overrides it), so the commit recorded in `meta.json` is the code that ran.
 

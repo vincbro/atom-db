@@ -39,7 +39,7 @@ scaling:
 # Cost of the routing step itself, measured in isolation (microbenchmark).
 routing:
   local_lookup_ns: null # one local lookup in the client, median
-  pull_check_ms: null # one version check against the router, median
+  pull_check_ms: 0.027 # one version check against the router, median
 
 # ------------------------------------------------------------ Router resource use
 # At 70 % of capacity, per number of API instances. CPU in percent, memory in MB.

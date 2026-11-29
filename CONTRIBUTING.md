@@ -21,6 +21,8 @@ The Rust workspace lives in `crates/`, one flat folder per crate:
 - `atom-core`: shared types: `RouteHash`, routing schema, wire and admin protocol, checksum tree. No I/O.
 - `atom-client`: the library applications use: local routing, leases, lock handshake, write guards.
 - `atom-router`: the library router authors use: schema, leases, locks and the shard-move orchestrator, with an admin API and traits to plug in storage and data movement.
+- `atom-api`: the parking API the experiments run against (not published): one database, or the database the routing schema names.
+- `atom-lab`: the processes the experiments run (not published): the router as a process, and the propagation measurement.
 - `atom-cli`: the operator CLI as a library (commands, argument parsing, admin client) plus a thin `main.rs` that installs the `atdb` binary. Only `main.rs` uses `anyhow`.
 - `atom-db`: pure library and the only crate users add. It re-exports `atom-client` (feature `client`, default) and `atom-router` (feature `router`), pinned to the exact same version.
 

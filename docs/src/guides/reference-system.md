@@ -14,7 +14,10 @@ An Axum and SQLx service over three tables: `customers`, `vehicles` and `parking
 | `POST /customers/{customer}/sessions` | Starts a session. The body is `{"vehicle_id": 1}`; the answer is the new session's `id`. |
 | `POST /customers/{customer}/sessions/{session}/end` | Ends a session. |
 
-How a request finds its database is behind one trait, `Pools`: the routing is the only thing that differs between the systems, so everything else is shared. Today only `Single` exists, which sends everything to one pool.
+How a request finds its database is behind one trait, `Pools`: the routing is the only thing that differs between the systems, so everything else is shared. There are two implementations:
+
+- `Single` sends everything to one pool. It is the baseline.
+- `Routed` asks an `atom-client` which database the customer's hash lives on, and uses the pool of that database. It is the push system or the pull system, depending on the client's mode.
 
 ## Test data
 
@@ -47,6 +50,8 @@ docker compose -f infra/docker-compose.yml up -d --build api
 
 curl http://127.0.0.1:3000/customers/1/vehicles
 ```
+
+To run the push or the pull system instead, see [Running push and pull](push-and-pull.md).
 
 `seed` takes `--seed`, `--customers` and `--sessions-per-customer`. `serve` takes `--database-url`, `--listen` and `--connections`, the size of the connection pool (32 by default).
 

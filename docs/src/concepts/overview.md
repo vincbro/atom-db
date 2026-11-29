@@ -42,7 +42,7 @@ The project compares three ways to run this:
 - **Pull:** the instance checks the schema version against the router before every request.
 - **Push:** the router keeps a connection to each instance and sends every change as it happens. Requests use only the local copy.
 
-Only *single* is built and measured today. Push and pull are the next step; see [Status and roadmap](../status.md).
+All three are built; only *single* has its first measurement so far. See [the client](../reference/client.md) for the difference in code, and [Running push and pull](../guides/push-and-pull.md) to run them.
 
 ## Leases
 

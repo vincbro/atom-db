@@ -18,6 +18,7 @@
 # Guides
 
 - [The reference system](guides/reference-system.md)
+- [Running push and pull](guides/push-and-pull.md)
 - [Load testing](guides/load-testing.md)
 - [Developing Atom](guides/development.md)
 

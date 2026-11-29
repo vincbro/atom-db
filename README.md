@@ -22,6 +22,7 @@ Democritus and his teacher Leucippus asked what happens if you keep cutting some
 | `atom-core` | internal | Shared types: `RouteHash`, routing schema, wire and admin protocol, checksum tree. |
 | `atom-client` | internal (use `atom-db`) | Local routing, leases, lock handshake, write guards. |
 | `atom-router` | internal (use `atom-db`) | The router as a library: you plug in storage and data movement through traits. |
+| `atom-lab` | none (not published) | The processes the experiments run: the router (`atom-router`) and the propagation measurement (`atom-propagation`). |
 | `atom-cli` | operators | The CLI as a library plus a thin `main.rs`. `cargo install atom-cli` installs the `atdb` binary. |
 | `atom-db` | everyone | Pure library and the front door: re-exports `atom-client` and `atom-router` behind features, version-locked together. |
 
@@ -108,9 +109,12 @@ Messages between the router and a client are length-prefixed frames: a `u32` byt
 | 5 | `Lock` | router to client | `lock id`, first and last cell, reason (`Move` or `Split`), `timeout_ms` |
 | 6 | `LockConfirm` | client to router | `lock id` |
 | 7 | `Unlock` | router to client | `lock id`, `ttl_ms`, the schema |
+| 8 | `Check` | client to router | `version` |
+| 9 | `Current` | router to client | none |
 
 - The schema is sent whole: version, lock bits, routes, overrides (sorted by hash, so the same schema always gives the same bytes) and the database directory, where a removed database is a hole so ids stay put.
 - A frame is at most 16 MiB. `decode` answers "not all here yet" for a frame that is still arriving, and an error for bytes that can never be a message. A decoder returns an error on a short frame, an unknown tag, a length over the limit, trailing bytes or a corrupt schema, and never panics. A received schema is rebuilt with `Schema::new`, so it passes `validate` like a schema from the store.
+- `Hello` starts a **push** connection: the client is registered and every later schema is sent to it. `Check` is the **pull** model's version check and registers nothing: the router answers with the `Schema` if the client is behind and `Current` if not, so a check is always answered.
 - The lock timeout is carried in `Lock`, in milliseconds, so the router and every client count the same value and it can differ per move.
 - `Unlock` names the lock it releases. A client installs the schema only if it is strictly newer, but it always releases that lock and always sends `Ack` with the version it now has, so a repeated or reordered `Unlock` is harmless and the move can still finish. `Unlock` for a lock the client does not hold is answered with `Ack` and nothing else.
 

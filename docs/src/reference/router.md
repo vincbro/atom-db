@@ -2,7 +2,7 @@
 
 `atom-router` is the router as a library. It is one instance: there is no leader and no election, because consensus is out of scope. What it does not hold in memory it keeps in a [store](#stores).
 
-It does no network I/O yet. It takes decoded messages and returns frames, so a server can be put around it (see [Status and roadmap](../status.md)).
+The `Router` itself does no network I/O: it takes decoded messages and returns frames. The [`Server`](#the-server) puts it on a TCP socket.
 
 ## State
 
@@ -54,6 +54,8 @@ router.install(next, now_ms)?;
 | `hello(client, version, now)` | Records the client. Returns the schema frame if the client is behind, and an error if it claims a version the router does not have. |
 | `renew(client, now)` | Records the renewal time. |
 | `ack(client, version, now)` | Records the version the client holds and logs the ack. |
+| `check(version)` | The answer to a pull client's version check: the schema frame if it is behind and the shared `Current` frame if not. It changes nothing and the client is not remembered. |
+| `disconnect(client)` | Drops a client's record when its connection ends. |
 | `schema_for(client, now)` | The current schema for a client, which gets a new lease with it. |
 | `clients_behind()` | The clients that have not got the current version, for a push. |
 | `lease_end_ms(client)` | Last renewal plus the lease plus the margin: when the client can surely no longer use its old schema. |
@@ -66,6 +68,30 @@ An ack is logged in a **batch**. It waits in memory until 256 are waiting or som
 ### Frames
 
 `Frame` is `Arc<[u8]>`. To read one, `Message::decode(&frame)`. The router sends the same frame to every client.
+
+## The server
+
+`Server` is the router on a TCP socket, with one task per connection.
+
+```rust,ignore
+use std::sync::Arc;
+use atom_router::Server;
+use tokio::net::TcpListener;
+
+let server = Arc::new(Server::new(router));
+let listener = TcpListener::bind("0.0.0.0:7000").await?;
+let running = Arc::clone(&server);
+tokio::spawn(async move { running.serve(listener).await });
+
+// later: make a new version current and hand it to every push client
+let sent = server.install(next_schema)?;
+let took = server.wait_until_acked(sent).await;
+```
+
+- A client that says `Hello` is **registered for pushes**: every schema `install` makes current is handed to its connection, which writes the same shared frame without being asked. A client that only sends `Check` is never pushed to, so push and pull use the same server.
+- The router sits behind **one mutex**, held for a few nanoseconds and never across an `.await`.
+- `wait_until_acked(sent)` waits until every registered client has acked the current version, and returns the time since `sent`: the *propagation time*. It measures from the moment the schema was handed to the connections to the moment the last ack was handled.
+- A connection that ends, or sends bytes that are not a message, ends only itself: the server drops its record and goes on.
 
 ## Moves
 
@@ -104,3 +130,5 @@ A store keeps what must survive a restart. It is a trait, so the router does not
 ## Checked as it runs
 
 The router states its invariants in its documentation and checks them after every call in a debug build, failed calls included: the schema is the newest version in the store, no client is ahead of the router, no two active moves overlap, and the moves in memory are the moves in the store. A fuzz test drives random sequences of calls, with restarts in the middle, against a plain model.
+
+The server checks its own invariant the same way: every client registered for pushes has a record in the router. A second fuzz test drives it over real TCP with light fake clients that connect, drop, and ack, against a model that counts who is registered and which version everyone holds. `atom-db` adds a property test with real push and pull clients: a push client has the new version once its ack is in, a pull client after its next lookup, and no client ever goes backwards.

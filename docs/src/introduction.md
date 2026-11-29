@@ -15,7 +15,8 @@ Atom is a degree project. It exists to answer one question, and the numbers that
 | `atom-core` | Shared types with no I/O: the route hash, the routing schema, range locks and the wire protocol. |
 | `atom-client` | What an application links: the installed schema and local routing. |
 | `atom-router` | The router: the authoritative schema, per-client records, the shard-move journal and the stores that keep them. |
-| `atom-api` | The reference system the experiments run against: a parking API over one PostgreSQL database. Not published. |
+| `atom-api` | The reference system the experiments run against: a parking API over one database, or over the database the routing schema names. Not published. |
+| `atom-lab` | The processes the experiments run: the router (`atom-router`) and the propagation measurement (`atom-propagation`). Not published. |
 | `atom-cli` | The `atdb` operator tool. Still a placeholder. |
 | `atom-db` | The facade a user adds as one dependency. Still a placeholder. |
 

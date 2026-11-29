@@ -1,6 +1,6 @@
 # Wire protocol
 
-The router and a client talk with seven messages. They are defined in `atom_core::wire`, which writes and reads the bytes itself: there is no serialization library, so this page is the whole format.
+The router and a client talk with nine messages. They are defined in `atom_core::wire`, which writes and reads the bytes itself: there is no serialization library, so this page is the whole format.
 
 ## Frames
 
@@ -31,8 +31,12 @@ For example, a `Renew` is five bytes, `00 00 00 01 03`, and a `Hello` for versio
 | 5 | `Lock` | router | `lock id` (u64), `first cell` (u32), `last cell` (u32), `reason` (u8), `timeout_ms` (u32) |
 | 6 | `LockConfirm` | client | `lock id` (u64) |
 | 7 | `Unlock` | router | `lock id` (u64), `ttl_ms` (u32), a [schema](#the-schema) |
+| 8 | `Check` | client | `version` (u64) |
+| 9 | `Current` | router | none |
 
-- **`Hello`** is the first message on a connection. The client says which version it holds, and the router answers with a `Schema` only if the client is behind.
+- **`Hello`** is the first message of a **push** connection. The client says which version it holds, is registered to be pushed every later schema, and gets a `Schema` only if it is behind.
+- **`Check`** is the pull model's version check. The client says which version it holds and is **not registered for pushes**. The router answers with a `Schema` if the client is behind and `Current` if it is not, so a check is always answered.
+- **`Current`** is the answer to a `Check` from a client that is up to date. It is the same five bytes for every client, `00 00 00 01 09`.
 - **`Schema`** carries a new lease (`ttl_ms`) with the routing table. Any schema refreshes the client's lease.
 - **`Renew`** is the heartbeat that renews the lease without sending a schema.
 - **`Ack`** says the client has installed a version.

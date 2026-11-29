@@ -12,15 +12,19 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | Wire protocol | `atom-core` | Seven messages, a decoder that never panics. |
 | Local routing | `atom-client` | One atomic pointer, strictly-newer installs. |
 | The router as a library | `atom-router` | Schema, clients, move journal, audit log, two stores. |
-| Reference system and test data | `atom-api` | One database. |
+| Reference system and test data | `atom-api` | One database, or the database the routing schema names. |
+| The router as a server | `atom-router` | TCP, one task per connection, pushes to registered clients. |
+| Push and pull clients | `atom-client` | Two modes of one client. |
+| The router and propagation processes | `atom-lab` | `atom-router` and `atom-propagation`. |
 | Load test harness | `bench/` | k6 workload, runner and report. |
 | First measurement | `results/single` | Capacity 7 000 requests per second. |
+| Version check microbenchmark | `atom-db` | 27 µs per check over loopback. |
 
 ## Not built
 
 | Part | Planned step | What it needs |
 | --- | --- | --- |
-| Push and pull | 5 | A TCP server around the router and a connection in the client. Fills the capacity, latency, resource and propagation results. |
+| Push and pull measurements | 5 (the code is built) | The runs: capacity and latency of push and pull, the router's resource use at 2 to 16 instances, and propagation at 4, 16 and 64. |
 | Leases and outages | 6 | A strict and a soft lease on the client, reconnect with a version, and the outage experiments. |
 | Range locks in the client | 7 | The write guard, the drain and the lock timeout. |
 | Checksum tree and the shard move | 8 | The move orchestrator that drives the journal the router already keeps. |
@@ -37,4 +41,4 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 6. Whether a version can be activated safely during a shard move.
 7. How the results compare with other systems of its kind.
 
-Questions 1 to 3 need step 5, 4 and 5 need step 6, and 6 needs steps 7 and 8.
+Questions 1 to 3 need the step 5 runs, 4 and 5 need step 6, and 6 needs steps 7 and 8.
