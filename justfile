@@ -1,6 +1,6 @@
 set shell := ["bash", "-uc"]
 
-# rustfmt's import options (docs/STYLE.md S-IMPORTS) are nightly-only, so formatting
+# rustfmt's import options (code-standards/rust/STYLE.md S-IMPORTS) are nightly-only, so formatting
 # runs on this pinned nightly. Bump it like the toolchain: in its own change.
 fmt_toolchain := "nightly-2026-10-13"
 
@@ -15,6 +15,11 @@ atdb *args:
 # Build the plan PDF
 plan:
     just --justfile writeups/plan/justfile --working-directory writeups/plan pdf
+
+# Build the essay PDF (writeups/essay/output/pdf)
+essay:
+    @mkdir -p writeups/essay/output/pdf
+    typst compile --root writeups writeups/essay/Examensrapport.typ writeups/essay/output/pdf/Examensrapport.pdf
 
 # Build the workspace
 build:
@@ -36,7 +41,24 @@ fix:
     cargo +{{ fmt_toolchain }} fmt --all
 
 # The CI gate: run it before you push
-check: fmt-check clippy doc test deps
+check: standards fmt-check clippy doc test deps
+
+# The CI gate with every property test run for 40000 cases instead of 256, which takes
+# a few minutes: run it before a release and after touching a stateful type
+check-full: standards fmt-check clippy doc test-full deps
+
+# Fail if a managed config file (rustfmt.toml, clippy.toml, taplo.toml, .githooks/commit-msg)
+# differs from code-standards/templates: those are changed upstream, never in the project
+standards:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -d code-standards/templates ] || { echo "code-standards submodule missing: git submodule update --init" >&2; exit 1; }
+    status=0
+    for pair in rust/rustfmt.toml:rustfmt.toml rust/clippy.toml:clippy.toml rust/taplo.toml:taplo.toml githooks/commit-msg:.githooks/commit-msg; do
+        diff -q "code-standards/templates/${pair%%:*}" "${pair#*:}" >/dev/null 2>&1 \
+            || { echo "${pair#*:} differs from code-standards/templates/${pair%%:*}: copy it over, or change it upstream" >&2; status=1; }
+    done
+    exit $status
 
 # Fail on any file `just fmt` would change
 fmt-check:
@@ -55,6 +77,15 @@ doc:
 # Run every test in the workspace
 test:
     cargo test --workspace --locked
+
+# Run every test in the workspace, the property tests for 40000 cases each
+test-full:
+    PROPTEST_CASES=40000 cargo test --workspace --locked
+
+# Run the tests that need PostgreSQL: starts the compose database, wipes and seeds it
+test-db:
+    docker compose -f infra/docker-compose.yml up -d --wait db
+    ATOM_TEST_DATABASE_URL=postgres://atom:atom@localhost:55432/atom cargo test -p atom-api --locked -- --ignored --test-threads=1
 
 # Micro-benchmarks with criterion; it compares with the last run. Load tests
 # live in bench/ (k6). Extra args go to criterion: just bench [args]
@@ -113,18 +144,18 @@ toolchain:
     rustup toolchain install {{ fmt_toolchain }} --profile minimal --component rustfmt
     @[ -n "${CI:-}" ] || just _tools hooks
 
-# Use the hooks in .githooks: commit-msg checks docs/STYLE.md S-COMMITS
+# Use the hooks in .githooks: commit-msg checks code-standards/COMMITS.md S-COMMITS
 hooks:
     git config core.hooksPath .githooks
 
-# Fail on a commit message that breaks docs/STYLE.md S-COMMITS: just commit-msg <file>
+# Fail on a commit message that breaks code-standards/COMMITS.md S-COMMITS: just commit-msg <file>
 commit-msg file:
     #!/usr/bin/env bash
     set -euo pipefail
     # Comments and the diff `git commit -v` appends aren't part of the message
     message=$(sed '/^# ------------------------ >8 ------------------------$/,$d' {{ quote(file) }} | grep -v '^#' || true)
     subject=$(printf '%s\n' "$message" | head -n 1)
-    fail() { printf 'commit message: %s\n  %s\nSee docs/STYLE.md S-COMMITS.\n' "$1" "$subject" >&2; exit 1; }
+    fail() { printf 'commit message: %s\n  %s\nSee code-standards/COMMITS.md S-COMMITS.\n' "$1" "$subject" >&2; exit 1; }
     # Merges and fixups are rewritten or generated, not written
     [[ "$subject" =~ ^(Merge|fixup!|squash!|amend!) ]] && exit 0
     [[ "$subject" =~ ^[a-z0-9][a-z0-9_/-]*(,\ [a-z0-9][a-z0-9_/-]*)*:\ [^\ ] ]] || fail "first line must be 'area: summary', area lowercase"
@@ -135,7 +166,7 @@ commit-msg file:
     second=$(printf '%s\n' "$message" | sed -n 2p)
     [[ -z "$second" ]] || fail "second line must be blank"
 
-# Check every commit since `base` against docs/STYLE.md S-COMMITS: just commits [base]
+# Check every commit since `base` against code-standards/COMMITS.md S-COMMITS: just commits [base]
 commits base="origin/main":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -149,3 +180,12 @@ commits base="origin/main":
 # Each tool only if it's missing: command:crate
 _tools:
     for tool in cargo-set-version:cargo-edit cargo-machete:cargo-machete cargo-deny:cargo-deny cargo-sort:cargo-sort taplo:taplo-cli; do command -v "${tool%%:*}" >/dev/null || cargo install --locked "${tool#*:}"; done
+
+# Run the k6 load test at stepped rates and keep the raw runs in results/:
+# just load single 200,400,800 [--runs 5 ...]. Needs docker and k6.
+load system rates *args: dist
+    python3 -I bench/run.py {{ system }} --rates {{ rates }} {{ args }}
+
+# Summarise results/<system>, print the capacity, and with --load-rps N fill results.yaml
+report system *args:
+    python3 -I bench/report.py {{ system }} {{ args }}
