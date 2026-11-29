@@ -12,5 +12,18 @@ categories = ["database"]
 # Only the Rust code is published, never the writeups or the docs.
 include = ["src/**/*", "README.md"]
 
+[dependencies]
+arc-swap.workspace = true
+atom-core.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
 [lints]
 workspace = true
+
+[[bench]]
+name = "install"
+harness = false

@@ -1,3 +1,7 @@
 //! Application-side library for atom-db: local routing, leases and write guards. Depend on atom-db instead.
 //!
-//! Placeholder release: the crate is under development.
+//! Under development: for now the crate holds the client's routing schema.
+
+pub mod routing;
+
+pub use routing::Routing;
