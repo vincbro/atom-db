@@ -1,0 +1,59 @@
+# Load testing
+
+The load test is how the numbers in the essay are produced. It lives in `bench/` and needs Docker and [k6](https://k6.io).
+
+## The workload
+
+`bench/workload.js` is an **open model**: it starts a fixed number of requests per second whatever the system does. A closed model, with a fixed number of users who each wait for a reply, slows down when the system slows down, which makes a slow system look better than it is. Here, if the system cannot keep up, arrivals fail or queue, and both count against it.
+
+Each run has two phases at the same rate: a 30-second **warm-up** and a 60-second **measured** phase. Only the measured phase counts.
+
+The requests are the [reference system's](reference-system.md): 15 percent start a session (a write), and the rest are split between listing vehicles and listing sessions. Customers are picked with the same skew as the data: 20 percent of requests go to the 10 hot customers, 30 percent to the warm 1 percent, and 50 percent to the rest.
+
+## Running it
+
+```sh
+# measure the single database at stepped rates, five runs each
+just load single 4000,7000,8000,9000 --runs 5
+
+# print the median per rate and the capacity, and fill results.yaml
+just report single --load-rps 4000
+```
+
+Before **every** run the runner re-seeds the database (the seed is deterministic) and restarts the API, so every run starts from the same rows with empty pools and caches. During the run it samples CPU, memory, network and connection counts for every container.
+
+The runner refuses a tree with uncommitted changes (`--allow-dirty` overrides it), so the commit recorded in `meta.json` is the code that ran.
+
+## What is kept
+
+Every run writes its raw files to `results/<system>/rate-<n>/run-<m>/`:
+
+| File | Contents |
+| --- | --- |
+| `k6.json` | The k6 summary, with the measured phase tagged apart from the warm-up. |
+| `samples.csv` | CPU (percent of one core, so up to 200 for a 2-CPU container), memory, network and connections, about every two seconds. |
+| `k6.log` | k6's output. |
+| `meta.json` | The system, rate, durations, commit, whether the tree was dirty, and the k6 and PostgreSQL versions. |
+
+Nothing is summarised while running. `just report` reads these files.
+
+## How capacity is decided
+
+A run **passes** a rate when at least 99 percent of the requests that should have happened succeeded (a failed request or an arrival with no free virtual user counts as a failure) and its p95 latency is under 250 ms. A rate passes when the **median over its runs** passes. The capacity of a system is the highest rate that passes **with every lower rate passing too**: the first failing rate ends the search, so a lucky median above the knee never counts.
+
+`just report` writes the capacity, the latency at a chosen load, and the tool versions into `writeups/essay/data/results.yaml`, which is where the essay reads its numbers from.
+
+## The first result
+
+For the single database, five runs per rate:
+
+| Rate (requests/s) | Median p95 | Passes |
+| --- | --- | --- |
+| 4 000 | 4.4 ms | yes |
+| 7 000 | 44.5 ms | yes |
+| 8 000 | 253 ms | no, by 3 ms |
+| 9 000 | 99 ms | yes, but 8 000 failed, so it does not count |
+
+The capacity is **7 000 requests per second**. Near the knee p95 swings from 54 to 429 ms between runs at the same rate, so five runs cannot place the knee more precisely than between about 7 000 and 9 000. At the fixed load of 4 000 requests per second the latency is p50 0.7 ms, p95 4.4 ms and p99 37.4 ms.
+
+These runs were made on one machine that also ran k6 and Docker's virtual machine, and on a tree that had not been committed. The essay lists both as sources of error.

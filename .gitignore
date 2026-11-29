@@ -4,3 +4,6 @@
 # Generated documents: only the Typst sources are tracked
 *.pdf
 writeups/**/output/
+
+# The built book
+docs/book/

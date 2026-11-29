@@ -1,0 +1,18 @@
+[book]
+title = "Atom"
+description = "How Atom routes requests to PostgreSQL shards, how to use it and how it works."
+authors = ["vincbro"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/vincbro/atom-db"
+edit-url-template = "https://github.com/vincbro/atom-db/edit/main/docs/{path}"
+default-theme = "light"
+preferred-dark-theme = "ayu"
+
+[output.html.search]
+limit-results = 20

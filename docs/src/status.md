@@ -1,0 +1,40 @@
+# Status and roadmap
+
+Atom is a degree project with a signed plan, and this page says exactly how far along it is.
+
+## Built
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Route hash | `atom-core` | Pinned by golden-value tests. |
+| Routing schema | `atom-core` | Immutable, validated, fuzzed against a model. |
+| Range lock types | `atom-core` | Cells, areas, `LockTable`. |
+| Wire protocol | `atom-core` | Seven messages, a decoder that never panics. |
+| Local routing | `atom-client` | One atomic pointer, strictly-newer installs. |
+| The router as a library | `atom-router` | Schema, clients, move journal, audit log, two stores. |
+| Reference system and test data | `atom-api` | One database. |
+| Load test harness | `bench/` | k6 workload, runner and report. |
+| First measurement | `results/single` | Capacity 7 000 requests per second. |
+
+## Not built
+
+| Part | Planned step | What it needs |
+| --- | --- | --- |
+| Push and pull | 5 | A TCP server around the router and a connection in the client. Fills the capacity, latency, resource and propagation results. |
+| Leases and outages | 6 | A strict and a soft lease on the client, reconnect with a version, and the outage experiments. |
+| Range locks in the client | 7 | The write guard, the drain and the lock timeout. |
+| Checksum tree and the shard move | 8 | The move orchestrator that drives the journal the router already keeps. |
+| The `atdb` operator tool | cut line | A placeholder. The experiments drive the library directly. |
+| The `atom-db` facade | cut line | A placeholder that reserves the crate name. |
+
+## The questions the project answers
+
+1. Capacity and latency of push, pull and a single database.
+2. The router's resource use per number of instances.
+3. Propagation time of a change to all instances.
+4. What happens to a client that is disconnected during a change.
+5. What happens when the router is down.
+6. Whether a version can be activated safely during a shard move.
+7. How the results compare with other systems of its kind.
+
+Questions 1 to 3 need step 5, 4 and 5 need step 6, and 6 needs steps 7 and 8.
