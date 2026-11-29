@@ -12,6 +12,8 @@ pub enum Error {
     Closed,
     #[error("the router sent a message that was not the answer")]
     Unexpected,
+    #[error("the lease has run out and the router has not been heard from")]
+    LeaseExpired,
     #[error("a pull client needs at least one connection")]
     NoConnections,
 }

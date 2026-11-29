@@ -12,7 +12,7 @@
 mod tests {
     use std::{collections::HashMap, num::NonZeroUsize, sync::Arc, time::Duration};
 
-    use atom_client::{Client, Mode};
+    use atom_client::{Client, Mode, Policy};
     use atom_core::{Database, DatabaseId, Range, Route, RouteHash, Schema, Version};
     use atom_router::{Config, MemoryStore, Router, Server};
     use proptest::{collection, prelude::*, test_runner::TestCaseError};
@@ -90,7 +90,12 @@ mod tests {
     impl Harness {
         async fn run(&mut self, operation: &Operation) -> Outcome {
             match *operation {
-                Operation::ConnectPush => self.connect(Mode::Push).await?,
+                Operation::ConnectPush => {
+                    self.connect(Mode::Push {
+                        policy: Policy::Strict,
+                    })
+                    .await?;
+                }
                 Operation::ConnectPull => {
                     let one = NonZeroUsize::MIN;
                     self.connect(Mode::Pull { connections: one }).await?;
@@ -123,7 +128,7 @@ mod tests {
             self.clients.push(Tracked {
                 client,
                 highest: self.version,
-                push: matches!(mode, Mode::Push),
+                push: matches!(mode, Mode::Push { .. }),
             });
             Ok(())
         }

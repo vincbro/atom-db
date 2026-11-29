@@ -6,7 +6,7 @@
 
 use std::{collections::HashMap, hint::black_box, num::NonZeroUsize, sync::Arc};
 
-use atom_client::{Client, Mode};
+use atom_client::{Client, Mode, Policy};
 use atom_core::{Database, DatabaseId, Range, Route, RouteHash, Schema, Version};
 use atom_router::{Config, MemoryStore, Router, Server};
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -46,9 +46,14 @@ fn lookup_benchmarks(criterion: &mut Criterion) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
         let address = listener.local_addr().expect("a bound address").to_string();
         tokio::spawn(async move { server.serve(listener).await });
-        let push = Client::connect(&address, Mode::Push)
-            .await
-            .expect("the router is up");
+        let push = Client::connect(
+            &address,
+            Mode::Push {
+                policy: Policy::Strict,
+            },
+        )
+        .await
+        .expect("the router is up");
         let one = NonZeroUsize::MIN;
         let pull = Client::connect(&address, Mode::Pull { connections: one })
             .await

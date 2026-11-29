@@ -12,7 +12,7 @@
 
 use std::{env, process::ExitCode, sync::Arc, time::Duration};
 
-use atom_client::{Client, Mode};
+use atom_client::{Client, Mode, Policy};
 use atom_core::{Database, DatabaseId, Range, RouteHash};
 use atom_lab::{Error, Result, first_schema};
 use atom_router::{Config, MemoryStore, Router, Server};
@@ -72,7 +72,15 @@ async fn run(args: &[String]) -> Result<()> {
 
     let mut clients = Vec::with_capacity(options.instances);
     for _ in 0..options.instances {
-        clients.push(Client::connect(&address, Mode::Push).await?);
+        clients.push(
+            Client::connect(
+                &address,
+                Mode::Push {
+                    policy: Policy::Strict,
+                },
+            )
+            .await?,
+        );
     }
     let registered = async {
         while server.pushed_clients() < options.instances {

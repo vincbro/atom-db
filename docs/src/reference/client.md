@@ -31,7 +31,16 @@ The two modes differ in **one thing**: when the client learns of a new schema. T
 
 A pull check allocates nothing once its connection is warm. Measured with `just bench` against a router on the loopback interface, a push lookup took 81 ns and a pull version check 27 µs. The first includes the async runtime's own cost; the bare local lookup is 11 ns. A real network adds its latency to every pull check.
 
-A push client whose connection ends keeps serving from the schema it holds, and `is_connected()` turns false. What a client should do then is the lease design, which is not built yet.
+## Leases
+
+Every `Schema` carries a lease of `ttl_ms`. A push client counts a pushed schema's lease from the moment it arrives, which is later than the router counts it by the time the schema travelled, so the router's `margin_ms` has to cover that. It sends `Renew` three times per lease, and the router answers `Current`. A renewal is counted from when the client **sent** it, which is never later than the router counts it from. A late answer never shortens a lease that a newer one extended.
+
+When the lease runs out, `Mode::Push { policy }` decides:
+
+- `Policy::Strict`: `lookup` fails with `LeaseExpired` until the router has been heard from again.
+- `Policy::Soft`: `lookup` keeps answering from the schema held. `is_leased()` still says the lease is over.
+
+A push client whose connection ends turns `is_connected()` false and tries to reach the router every 100 ms. It says `Hello` with the version it holds, so the router sends a schema only if the client is behind, and then `Renew`, whose answer brings the lease back. A pull client has no lease: when the router is down its check fails and so does the lookup. `atom-api serve --lease strict|soft` picks the policy.
 
 ## Routing
 

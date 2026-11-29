@@ -42,8 +42,8 @@ async fn run(args: &[String]) -> Result<(), Error> {
                     .await?;
                 serve(listen, Single::new(pool)).await?;
             }
-            System::Push { router } => {
-                let client = Client::connect(&router, Mode::Push).await?;
+            System::Push { router, policy } => {
+                let client = Client::connect(&router, Mode::Push { policy }).await?;
                 serve(listen, Routed::connect(client, connections).await?).await?;
             }
             System::Pull {

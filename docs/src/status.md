@@ -25,7 +25,7 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | Part | Planned step | What it needs |
 | --- | --- | --- |
 | Push and pull measurements | 5 (the code is built) | The runs: capacity and latency of push and pull, the router's resource use at 2 to 16 instances, and propagation at 4, 16 and 64. |
-| Leases and outages | 6 | A strict and a soft lease on the client, reconnect with a version, and the outage experiments. |
+| Outage experiments | 6 (the code is built) | The runs: kill the router and record the success share for pull, push strict and push soft, and the recovery time. |
 | Range locks in the client | 7 | The write guard, the drain and the lock timeout. |
 | Checksum tree and the shard move | 8 | The move orchestrator that drives the journal the router already keeps. |
 | The `atdb` operator tool | cut line | A placeholder. The experiments drive the library directly. |

@@ -306,7 +306,9 @@ impl<S: Store> Router<S> {
         match message {
             Message::Hello { version } => self.hello(client, *version, now_ms),
             Message::Check { version } => self.check(*version).map(Some),
-            Message::Renew => self.renew(client, now_ms).map(|()| None),
+            Message::Renew => self
+                .renew(client, now_ms)
+                .map(|()| Some(Arc::clone(&self.current))),
             Message::Ack { version } => self.ack(client, *version, now_ms).map(|()| None),
             Message::LockConfirm { id } => self.lock_confirmed(client, MoveId(id.0)).map(|()| None),
             Message::Schema { .. }
@@ -798,6 +800,22 @@ pub(crate) mod tests {
             router.lease_end_ms(ClientId(1)),
             None,
             "and its lease is gone"
+        );
+    }
+
+    #[test]
+    fn a_renewal_is_answered_with_current() {
+        let mut router = router();
+        router.hello(ClientId(1), Version(1), 0).unwrap();
+        let reply = router.handle(ClientId(1), &Message::Renew, 100).unwrap();
+        assert!(
+            matches!(decoded(&reply.unwrap()), Message::Current),
+            "the client learns the router is alive"
+        );
+        assert_eq!(router.lease_end_ms(ClientId(1)), Some(100 + 5_000 + 500));
+        assert!(
+            router.handle(ClientId(2), &Message::Renew, 100).is_err(),
+            "a client that never said hello is refused"
         );
     }
 

@@ -4,7 +4,7 @@
 mod tests {
     use std::{collections::HashMap, num::NonZeroUsize, sync::Arc, time::Duration};
 
-    use atom_client::{Client, Mode};
+    use atom_client::{Client, Mode, Policy};
     use atom_core::{Database, DatabaseId, Range, Route, RouteHash, Schema, Version};
     use atom_router::{Config, MemoryStore, Router, Server};
     use tokio::{net::TcpListener, time};
@@ -88,7 +88,14 @@ mod tests {
     #[tokio::test]
     async fn a_push_client_gets_the_new_schema_without_asking() {
         let (server, address) = start().await;
-        let client = Client::connect(&address, Mode::Push).await.unwrap();
+        let client = Client::connect(
+            &address,
+            Mode::Push {
+                policy: Policy::Strict,
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(
             client.lookup(UPPER).await.unwrap(),
             DatabaseId(0),
@@ -162,7 +169,16 @@ mod tests {
         let (server, address) = start().await;
         let mut clients = Vec::new();
         for _ in 0..16 {
-            clients.push(Client::connect(&address, Mode::Push).await.unwrap());
+            clients.push(
+                Client::connect(
+                    &address,
+                    Mode::Push {
+                        policy: Policy::Strict,
+                    },
+                )
+                .await
+                .unwrap(),
+            );
         }
         registered(&server, 16).await;
 
@@ -182,7 +198,14 @@ mod tests {
     #[tokio::test]
     async fn a_client_that_goes_away_is_no_longer_pushed_to() {
         let (server, address) = start().await;
-        let client = Client::connect(&address, Mode::Push).await.unwrap();
+        let client = Client::connect(
+            &address,
+            Mode::Push {
+                policy: Policy::Strict,
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(server.pushed_clients(), 1, "registered");
         drop(client);
         registered(&server, 0).await;

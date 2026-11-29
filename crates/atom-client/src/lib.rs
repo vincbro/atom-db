@@ -4,7 +4,9 @@
 //! connection to the router, in push or pull mode.
 
 pub mod client;
+pub mod lease;
 pub mod routing;
 
 pub use client::{Client, Mode};
+pub use lease::{Lease, Policy};
 pub use routing::Routing;

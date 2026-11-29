@@ -54,7 +54,7 @@ pub enum Message {
     Hello { version: Version },
     /// The router sends a schema and a new lease of `ttl_ms` milliseconds.
     Schema { ttl_ms: u32, schema: Schema },
-    /// A client asks for its lease to be renewed.
+    /// A client asks for its lease to be renewed. The router answers `Current`.
     Renew,
     /// A client has installed `version`.
     Ack { version: Version },

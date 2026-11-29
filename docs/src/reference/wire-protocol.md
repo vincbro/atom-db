@@ -26,7 +26,7 @@ For example, a `Renew` is five bytes, `00 00 00 01 03`, and a `Hello` for versio
 | --- | --- | --- | --- |
 | 1 | `Hello` | client | `version` (u64) |
 | 2 | `Schema` | router | `ttl_ms` (u32), a [schema](#the-schema) |
-| 3 | `Renew` | client | none |
+| 3 | `Renew` | client | none (the router answers `Current`) |
 | 4 | `Ack` | client | `version` (u64) |
 | 5 | `Lock` | router | `lock id` (u64), `first cell` (u32), `last cell` (u32), `reason` (u8), `timeout_ms` (u32) |
 | 6 | `LockConfirm` | client | `lock id` (u64) |
@@ -38,7 +38,7 @@ For example, a `Renew` is five bytes, `00 00 00 01 03`, and a `Hello` for versio
 - **`Check`** is the pull model's version check. The client says which version it holds and is **not registered for pushes**. The router answers with a `Schema` if the client is behind and `Current` if it is not, so a check is always answered.
 - **`Current`** is the answer to a `Check` from a client that is up to date. It is the same five bytes for every client, `00 00 00 01 09`.
 - **`Schema`** carries a new lease (`ttl_ms`) with the routing table. Any schema refreshes the client's lease.
-- **`Renew`** is the heartbeat that renews the lease without sending a schema.
+- **`Renew`** is the heartbeat that renews the lease without sending a schema. The router answers `Current`, so the client knows the router is alive.
 - **`Ack`** says the client has installed a version.
 - **`Lock`** asks the client to hold writes to the cells `first` to `last` for at most `timeout_ms` milliseconds. `reason` is `0` for a move and `1` for a split.
 - **`LockConfirm`** says the client holds the lock and has no write in flight in its area.
