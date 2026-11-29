@@ -7,7 +7,7 @@ What is specific to this project. The shared rules are in `code-standards/`. Whe
 - **Gate** (must pass before any change is done): `just check`
 - **Commit-message check** (takes a message file): `just commit-msg <file>`
 - **Fuzz cases** (S-INVARIANTS): the property tests in `src/*/fuzz.rs` run proptest's default 256 cases in the gate. For the full run: `PROPTEST_CASES=10000 cargo test -p atom-core fuzz`. A failing case proptest saves to `crates/atom-core/proptest-regressions/` is committed.
-- **Benchmarks** (for P-MEASURE): `cargo bench -p atom-core` (`crates/atom-core/benches/lookup.rs`)
+- **Benchmarks** (for P-MEASURE): `cargo bench -p atom-core` (`crates/atom-core/benches/lookup.rs`) and `cargo bench -p atom-router` (`crates/atom-router/benches/router.rs`: one ack and one client's schema frame, on a SQLite file with 64 clients and a 64-route, 1024-override schema)
 
 ## Hot paths
 

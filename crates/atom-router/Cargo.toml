@@ -12,5 +12,18 @@ categories = ["database"]
 # Only the Rust code is published, never the writeups or the docs.
 include = ["src/**/*", "README.md"]
 
+[dependencies]
+atom-core.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
 [lints]
 workspace = true
+
+[[bench]]
+name = "router"
+harness = false
