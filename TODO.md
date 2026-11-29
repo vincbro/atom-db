@@ -13,15 +13,16 @@ the essay needs (`writeups/essay/data/results.yaml`), and the essay is written a
 
 | Dates | Goal |
 | --- | --- |
-| Thu 19 to Sun 22 Nov | Steps 0 to 3: types, local routing, reference system, load test. First capacity numbers. |
-| Mon 23 to Thu 26 Nov | Steps 4 to 6: router, push, pull, leases. Propagation, outage and resource numbers. |
-| Fri 27 to Mon 30 Nov | Steps 7 to 8: locks and the shard move. **Code freeze at the end of Monday.** |
-| Tue 1 to Wed 2 Dec | Step 9: the full runs and results. No new features. |
-| Wed 2 to Fri 4 Dec | Step 10: essay, review, hand in. Essay text for finished steps is written as they finish. |
+| Thu 19 to Sun 22 Nov | Steps 0 to 3: types, local routing, reference system, load test. Done. |
+| Fri 27 to Sun 29 Nov | Steps 4 and 5 built: wire protocol, router, push and pull. Done. |
+| Mon 30 Nov | Step 6 (strict TTL first) and the step 5 capacity runs, which need an idle machine, so they run overnight. |
+| Tue 1 Dec | Steps 7 and 8 at the cut line (one coarse lock area, one comparison, no extra rounds). **Code freeze at the end of Tuesday.** |
+| Wed 2 Dec | Step 9: the full runs and results. No new features. |
+| Thu 3 to Fri 4 Dec | Step 10: essay, review, hand in. Text for finished steps is written as they finish. |
 
 If a step runs over, take the time from the **cut line**, never from step 9 or 10.
 
-The dates table below is the original one from 2026-11-19 and has not been re-planned: steps 4 to 8 are still open and the code freeze below is overdue. Re-plan before step 4.
+Re-planned on 2026-11-29: steps 4 and 5 took the days the table gave to steps 4 to 6, so the code freeze moved from Monday to Tuesday and steps 6 to 8 start at the cut line.
 
 ## What each essay question needs
 
