@@ -1,5 +1,6 @@
 use std::{io, result};
 
+use atom_client::client;
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -15,6 +16,10 @@ pub enum Error {
     Io(#[from] io::Error),
     #[error(transparent)]
     Command(#[from] command::Error),
+    #[error("routing: {0}")]
+    Routing(#[from] client::Error),
+    #[error("the routing schema names database {0}, which has no pool")]
+    NoPool(usize),
     #[error("no such session")]
     NoSuchSession,
 }
@@ -26,7 +31,8 @@ impl IntoResponse for Error {
         let status = match self {
             Self::NoSuchSession => StatusCode::NOT_FOUND,
             Self::Command(_) => StatusCode::BAD_REQUEST,
-            Self::Database(_) | Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Routing(_) => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Database(_) | Self::Io(_) | Self::NoPool(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (status, self.to_string()).into_response()
     }

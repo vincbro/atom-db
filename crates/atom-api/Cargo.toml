@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+atom-client.workspace = true
 atom-core.workspace = true
 axum.workspace = true
 serde.workspace = true

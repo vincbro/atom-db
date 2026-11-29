@@ -12,5 +12,26 @@ categories = ["database"]
 # Only the Rust code is published, never the writeups or the docs.
 include = ["src/**/*", "README.md"]
 
+[features]
+default = ["client"]
+client = ["dep:atom-client"]
+router = ["dep:atom-router"]
+
+[dependencies]
+atom-client = { workspace = true, optional = true }
+atom-router = { workspace = true, optional = true }
+
+[dev-dependencies]
+atom-client.workspace = true
+atom-core.workspace = true
+atom-router.workspace = true
+criterion.workspace = true
+proptest.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true
+
+[[bench]]
+name = "lookup"
+harness = false

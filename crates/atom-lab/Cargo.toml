@@ -1,0 +1,27 @@
+[package]
+name = "atom-lab"
+description = "The processes the experiments run: the router, and the propagation measurement. Not published."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "atom-router"
+path = "src/bin/router.rs"
+
+[[bin]]
+name = "atom-propagation"
+path = "src/bin/propagation.rs"
+
+[dependencies]
+atom-client.workspace = true
+atom-core.workspace = true
+atom-router.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

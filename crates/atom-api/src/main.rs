@@ -1,6 +1,7 @@
-use std::{env, process::ExitCode, sync::Arc};
+use std::{env, net::SocketAddr, process::ExitCode, sync::Arc};
 
-use atom_api::{Command, Error, Single, app, command, seed};
+use atom_api::{Command, Error, Pools, Routed, Single, app, command, command::System, seed};
+use atom_client::{Client, Mode};
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal};
 
@@ -30,22 +31,43 @@ async fn run(args: &[String]) -> Result<(), Error> {
             report(&format!("{summary:?}"));
         }
         Command::Serve {
-            database_url,
+            system,
             listen,
             connections,
-        } => {
-            let pool = PgPoolOptions::new()
-                .max_connections(connections)
-                .connect(&database_url)
-                .await?;
-            let listener = TcpListener::bind(listen).await?;
-            axum::serve(listener, app::router(Arc::new(Single::new(pool))))
-                .with_graceful_shutdown(async {
-                    drop(signal::ctrl_c().await);
-                })
-                .await?;
-        }
+        } => match system {
+            System::Single { database_url } => {
+                let pool = PgPoolOptions::new()
+                    .max_connections(connections)
+                    .connect(&database_url)
+                    .await?;
+                serve(listen, Single::new(pool)).await?;
+            }
+            System::Push { router } => {
+                let client = Client::connect(&router, Mode::Push).await?;
+                serve(listen, Routed::connect(client, connections).await?).await?;
+            }
+            System::Pull {
+                router,
+                connections: pull_connections,
+            } => {
+                let mode = Mode::Pull {
+                    connections: pull_connections,
+                };
+                let client = Client::connect(&router, mode).await?;
+                serve(listen, Routed::connect(client, connections).await?).await?;
+            }
+        },
     }
+    Ok(())
+}
+
+async fn serve<P: Pools>(listen: SocketAddr, pools: P) -> Result<(), Error> {
+    let listener = TcpListener::bind(listen).await?;
+    axum::serve(listener, app::router(Arc::new(pools)))
+        .with_graceful_shutdown(async {
+            drop(signal::ctrl_c().await);
+        })
+        .await?;
     Ok(())
 }
 

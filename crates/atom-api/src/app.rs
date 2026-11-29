@@ -64,7 +64,7 @@ async fn vehicles<P: Pools>(
     let hash = CustomerId(customer).route_hash();
     let rows = sqlx::query_as("SELECT id, plate FROM vehicles WHERE customer_id = $1 ORDER BY id")
         .bind(customer)
-        .fetch_all(pools.pool(hash))
+        .fetch_all(pools.pool(hash).await?)
         .await?;
     Ok(Json(rows))
 }
@@ -80,7 +80,7 @@ async fn sessions<P: Pools>(
     )
     .bind(customer)
     .bind(SESSION_LIMIT)
-    .fetch_all(pools.pool(hash))
+    .fetch_all(pools.pool(hash).await?)
     .await?;
     Ok(Json(rows))
 }
@@ -99,7 +99,7 @@ async fn start_session<P: Pools>(
     .bind(customer)
     .bind(request.vehicle_id)
     .bind(customer::hash_column(hash))
-    .fetch_one(pools.pool(hash))
+    .fetch_one(pools.pool(hash).await?)
     .await?;
     Ok(Json(Started { id }))
 }
@@ -116,7 +116,7 @@ async fn end_session<P: Pools>(
     )
     .bind(customer)
     .bind(session)
-    .execute(pools.pool(hash))
+    .execute(pools.pool(hash).await?)
     .await?;
     if ended.rows_affected() == 0 {
         return Err(Error::NoSuchSession);

@@ -14,6 +14,8 @@ pub enum Error {
     InvalidValue { flag: Box<str>, value: Box<str> },
     #[error("--database-url is required")]
     MissingDatabaseUrl,
+    #[error("--router is required with --routing push and --routing pull")]
+    MissingRouter,
 }
 
 pub type Result<T> = result::Result<T, Error>;

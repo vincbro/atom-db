@@ -14,4 +14,4 @@ pub mod seed;
 pub use command::Command;
 pub use customer::CustomerId;
 pub use error::{Error, Result};
-pub use pools::{Pools, Single};
+pub use pools::{Pools, Routed, Single};
