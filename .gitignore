@@ -7,3 +7,4 @@ writeups/**/output/
 
 # The built book
 docs/book/
+__pycache__/

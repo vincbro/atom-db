@@ -61,3 +61,11 @@ For the single database, five runs per rate:
 The capacity is **7 000 requests per second**. Near the knee p95 swings from 54 to 429 ms between runs at the same rate, so five runs cannot place the knee more precisely than between about 7 000 and 9 000. At the fixed load of 4 000 requests per second the latency is p50 0.7 ms, p95 4.4 ms and p99 37.4 ms.
 
 These runs were made on one machine that also ran k6 and Docker's virtual machine, and on a tree that had not been committed. The essay lists both as sources of error.
+
+## Router outage runs
+
+`just outage <variant>` kills the router under a steady load and records how many requests still succeed. The variants are `pull`, `push-strict` and `push-soft`, and `--ttl-ms` sets the lease the router grants (default 5000). One run starts the system, runs k6 at `--rate` requests per second (default 500, well under capacity), stops the router container after `--before` seconds, starts it again `--outage` seconds later and keeps loading for `--after` seconds.
+
+Raw points are kept gzipped in `results/outage/<variant>-ttl<ms>/run-<n>/points.json.gz`, next to a `result.json` with the success share per second, the share during the outage and the recovery time: the seconds from the router's restart until a second again succeeds at 99 percent.
+
+A smoke run with a 2 s lease showed a strict push client failing about a second after the router died, and serving again 0.2 s after it returned.

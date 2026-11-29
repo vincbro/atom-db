@@ -65,6 +65,7 @@ enum Updates {
     Pull {
         links: Box<[Mutex<Link>]>,
         next: AtomicUsize,
+        address: Box<str>,
     },
 }
 
@@ -125,6 +126,7 @@ impl Client {
             updates: Updates::Pull {
                 links: links.into(),
                 next: AtomicUsize::new(0),
+                address: address.into(),
             },
         };
         client.check_invariants();
@@ -137,7 +139,11 @@ impl Client {
     /// has run out refuses.
     pub async fn lookup(&self, hash: RouteHash) -> Result<DatabaseId> {
         match &self.updates {
-            Updates::Pull { links, next } => self.refresh(links, next).await?,
+            Updates::Pull {
+                links,
+                next,
+                address,
+            } => self.refresh(links, next, address).await?,
             Updates::Push {
                 held,
                 policy: Policy::Strict,
@@ -186,13 +192,26 @@ impl Client {
         }
     }
 
-    async fn refresh(&self, links: &[Mutex<Link>], next: &AtomicUsize) -> Result<()> {
+    async fn refresh(
+        &self,
+        links: &[Mutex<Link>],
+        next: &AtomicUsize,
+        address: &str,
+    ) -> Result<()> {
         let turn = next.fetch_add(1, Ordering::Relaxed) % links.len().max(1);
         let link = links.get(turn).ok_or(Error::NoConnections)?;
         let check = Message::Check {
             version: self.routing.version(),
         };
-        match link.lock().await.ask(&check).await? {
+        let mut link = link.lock().await;
+        let answer = link.ask(&check).await;
+        if answer.is_err()
+            && let Ok(fresh) = Link::connect(address).await
+        {
+            // the router went away and came back: this lookup fails, the next one works
+            *link = fresh;
+        }
+        match answer? {
             Message::Current => Ok(()),
             Message::Schema { schema, .. } => {
                 // another lookup may have installed it first, which is fine

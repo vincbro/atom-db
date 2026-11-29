@@ -186,6 +186,11 @@ _tools:
 load system rates *args: dist
     python3 -I bench/run.py {{ system }} --rates {{ rates }} {{ args }}
 
+# Kill the router under load and record the success share and recovery time:
+# just outage push-strict --ttl-ms 5000. Variants: pull, push-strict, push-soft.
+outage variant *args: dist
+    python3 -I bench/outage.py {{ variant }} {{ args }}
+
 # Summarise results/<system>, print the capacity, and with --load-rps N fill results.yaml
 report system *args:
     python3 -I bench/report.py {{ system }} {{ args }}

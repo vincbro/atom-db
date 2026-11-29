@@ -52,7 +52,7 @@ services:
       context: ..
       dockerfile: infra/Dockerfile
     entrypoint: ["atom-router"]
-    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--database", "a=postgres://atom:atom@db:5432/atom"]
+    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--ttl-ms", "${TTL_MS:-5000}", "--database", "a=postgres://atom:atom@db:5432/atom"]
     depends_on:
       db:
         condition: service_healthy
@@ -69,7 +69,7 @@ services:
     depends_on:
       - router
     restart: on-failure
-    command: ["serve", "--routing", "push", "--router", "router:7000", "--listen", "0.0.0.0:3000", "--connections", "32"]
+    command: ["serve", "--routing", "push", "--router", "router:7000", "--lease", "${LEASE:-strict}", "--listen", "0.0.0.0:3000", "--connections", "32"]
     ports:
       - "127.0.0.1:3000:3000"
     cpus: 2

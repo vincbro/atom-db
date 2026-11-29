@@ -7,6 +7,7 @@ mod tests {
     use std::{
         collections::HashMap,
         net::SocketAddr,
+        num::NonZeroUsize,
         sync::{Arc, mpsc},
         time::Duration,
     };
@@ -88,6 +89,13 @@ mod tests {
         }
     }
 
+    /// Waits until a lookup on `client` works.
+    async fn answers(client: &Client) {
+        while client.lookup(PROBE).await.is_err() {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     fn kill(runtime: Runtime) {
         runtime.shutdown_background();
     }
@@ -145,6 +153,35 @@ mod tests {
             "a soft client serves what it holds"
         );
         assert!(!soft.is_connected(), "and it is looking for the router");
+    }
+
+    #[tokio::test]
+    async fn a_pull_client_fails_while_the_router_is_gone_and_recovers_when_it_returns() {
+        let (runtime, address) = router("127.0.0.1:0", 1);
+        let one = NonZeroUsize::MIN;
+        let pull = Client::connect(&address, Mode::Pull { connections: one })
+            .await
+            .unwrap();
+        assert!(
+            pull.lookup(PROBE).await.is_ok(),
+            "it works while the router is up"
+        );
+        kill(runtime);
+        assert!(
+            pull.lookup(PROBE).await.is_err(),
+            "it cannot check without the router"
+        );
+
+        let (runtime, _) = router(&address, 2);
+        time::timeout(Duration::from_secs(5), answers(&pull))
+            .await
+            .expect("it reconnects by itself");
+        assert_eq!(
+            pull.routing().version(),
+            Version(2),
+            "and learns what it missed"
+        );
+        kill(runtime);
     }
 
     #[tokio::test]
