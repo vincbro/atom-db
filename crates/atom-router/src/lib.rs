@@ -8,6 +8,7 @@
 mod audit;
 mod client;
 mod journal;
+pub mod mover;
 pub mod router;
 pub mod server;
 pub mod store;
@@ -15,6 +16,7 @@ pub mod store;
 pub use audit::{AuditEntry, AuditEvent};
 pub use client::ClientId;
 pub use journal::{MoveId, MoveRecord, MoveStep};
+pub use mover::{Data, MemoryData, Mover};
 pub use router::{Config, Frame, Router};
 pub use server::Server;
 pub use store::{MemoryStore, SqliteStore, Store};

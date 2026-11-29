@@ -14,6 +14,7 @@
 - [Wire protocol](reference/wire-protocol.md)
 - [The router](reference/router.md)
 - [The client](reference/client.md)
+- [The shard move](reference/shard-move.md)
 
 # Guides
 

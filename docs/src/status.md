@@ -27,7 +27,7 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | Push and pull measurements | 5 (the code is built) | The runs: capacity and latency of push and pull, the router's resource use at 2 to 16 instances, and propagation at 4, 16 and 64. |
 | Outage experiments | 6 (the code is built) | The runs: kill the router and record the success share for pull, push strict and push soft, and the recovery time. |
 | Locks in the `atom-api` write path | 7 (the guard is built) | The API takes its writes through `Client::write`; the tests drive the library. |
-| Checksum tree and the shard move | 8 | The move orchestrator that drives the journal the router already keeps. |
+| Moves on PostgreSQL | 8 (the move is built on `MemoryData`) | A PostgreSQL `Data` implementation and the move runs of step 9. |
 | The `atdb` operator tool | cut line | A placeholder. The experiments drive the library directly. |
 | The `atom-db` facade | cut line | A placeholder that reserves the crate name. |
 

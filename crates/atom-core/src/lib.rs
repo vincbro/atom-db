@@ -2,6 +2,7 @@
 //!
 //! Placeholder release: the crate is under development.
 
+pub mod checksum;
 mod database;
 mod hash;
 pub mod lock;

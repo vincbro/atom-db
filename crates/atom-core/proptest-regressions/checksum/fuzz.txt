@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 56c594fadbf4a1783828ab3d5aa1acda5719aab083c3361912451e68c180dbec # shrinks to source = [], target = [Row { hash: RouteHash(14987979559889010687), key: 0, digest: 0 }, Row { hash: RouteHash(13835058055282163711), key: 0, digest: 0 }], depth = 3, range = Range { first: RouteHash(6917529027641081855), last: RouteHash(18446744073709551615) }
+cc 15c76549c70fb4c33fcd5e0f177679d9b139e001c19484205b4342bff4b91ec1 # shrinks to source = [Row { hash: RouteHash(11529215046068469761), key: 5, digest: 1 }], target = [Row { hash: RouteHash(11529215046068469760), key: 4, digest: 1 }], depth = 0, range = Range { first: RouteHash(1152921504606846975), last: RouteHash(11529215046068469761) }

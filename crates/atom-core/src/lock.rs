@@ -1,6 +1,9 @@
 use std::fmt::{self, Display, Formatter};
 
-use crate::{hash::RouteHash, selector::Selector};
+use crate::{
+    hash::RouteHash,
+    selector::{Range, Selector},
+};
 
 mod error;
 #[cfg(test)]
@@ -77,6 +80,26 @@ impl Area {
         match self {
             Self::Cell(cell) => cell,
             Self::Cells { last, .. } => last,
+        }
+    }
+
+    /// The hashes the cells of this area hold, from the first hash of its first cell
+    /// to the last hash of its last, on a grid of `lock_bits` bits.
+    ///
+    /// # Panics
+    ///
+    /// When a cell of the area lies outside the grid.
+    #[must_use]
+    pub fn hash_range(self, lock_bits: u8) -> Range {
+        let shift = 64 - u32::from(lock_bits.clamp(1, 32));
+        let first = u128::from(self.first().0) << shift;
+        let after = (u128::from(self.last().0) + 1) << shift;
+        let hash = |value: u128| {
+            RouteHash(u64::try_from(value).expect("a cell edge of at most 32 bits fits 64 bits"))
+        };
+        Range {
+            first: hash(first),
+            last: hash(after - 1),
         }
     }
 
@@ -211,12 +234,33 @@ impl LockTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selector::Range;
 
     fn cells(first: u32, last: u32) -> Area {
         Area::Cells {
             first: Cell(first),
             last: Cell(last),
+        }
+    }
+
+    #[test]
+    fn an_area_covers_the_hashes_of_its_cells() {
+        let upper = Area::Cells {
+            first: Cell(8),
+            last: Cell(15),
+        };
+        assert_eq!(
+            upper.hash_range(4),
+            Range {
+                first: RouteHash(1 << 63),
+                last: RouteHash(u64::MAX),
+            },
+            "the top half of 16 cells, up to the last hash"
+        );
+        let one = Area::Cell(Cell(1)).hash_range(4);
+        assert_eq!(one.first, RouteHash(1 << 60), "first hash of cell 1");
+        assert_eq!(one.last, RouteHash((2 << 60) - 1), "last hash of cell 1");
+        for hash in [one.first, one.last] {
+            assert_eq!(Cell::of(hash, 4), Cell(1), "both ends are in the cell");
         }
     }
 
