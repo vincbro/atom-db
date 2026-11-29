@@ -1,0 +1,42 @@
+# The reference system: one PostgreSQL database and one API instance.
+# Resources are fixed here and are what `environment` in
+# writeups/essay/data/results.yaml records. The sharded systems add more
+# `shard` services and the router later.
+#
+#   docker compose -f infra/docker-compose.yml up -d db
+#   cargo run --profile dist -p atom-api -- seed --database-url postgres://atom:atom@localhost:55432/atom
+#   docker compose -f infra/docker-compose.yml up -d --build api
+
+name: atom
+
+services:
+  db:
+    image: postgres:17.6
+    environment:
+      POSTGRES_USER: atom
+      POSTGRES_PASSWORD: atom
+      POSTGRES_DB: atom
+    ports:
+      - "127.0.0.1:55432:5432"
+    cpus: 2
+    mem_limit: 2g
+    # Tuned the same for every database in every experiment.
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200", "-c", "fsync=on"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atom -d atom"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["serve", "--database-url", "postgres://atom:atom@db:5432/atom", "--listen", "0.0.0.0:3000", "--connections", "32"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    cpus: 2
+    mem_limit: 1g

@@ -1,0 +1,20 @@
+[package]
+name = "atom-api"
+description = "The parking API the experiments run against: one customer per request, over one PostgreSQL database or over shards."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+atom-core.workspace = true
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
