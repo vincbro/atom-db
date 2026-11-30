@@ -69,3 +69,16 @@ These runs were made on one machine that also ran k6 and Docker's virtual machin
 Raw points are kept gzipped in `results/outage/<variant>-ttl<ms>/run-<n>/points.json.gz`, next to a `result.json` with the success share per second, the share during the outage and the recovery time: the seconds from the router's restart until a second again succeeds at 99 percent.
 
 A smoke run with a 2 s lease showed a strict push client failing about a second after the router died, and serving again 0.2 s after it returned.
+
+## Shard move runs
+
+A move needs a second, empty database. Start it and give it the API's tables, then start the push system with the spare named, and start a move while k6 runs:
+
+```sh
+docker compose -f infra/docker-compose.yml --profile move up -d db-b
+cargo run --profile dist -p atom-api -- seed --customers 0 --database-url postgres://atom:atom@localhost:55433/atom
+SPARE=b=postgres://atom:atom@db-b:5432/atom docker compose -f infra/docker-compose.yml --profile push up -d --build db router api-push
+just move 9223372036854775808 18446744073709551615 0 1
+```
+
+The last line moves the upper half of the hash space from database 0 to database 1 and prints the report. The router's schema must already list `db-b`, which only the first start of a new router store does. The store is inside the container, so `docker compose ... up -d --force-recreate router` gives each run a fresh one.

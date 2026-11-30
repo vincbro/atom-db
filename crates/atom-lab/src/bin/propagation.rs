@@ -62,7 +62,7 @@ async fn run(args: &[String]) -> Result<()> {
         ttl_ms: 5_000,
         margin_ms: 500,
     };
-    let schema = first_schema(vec![database("a")])?;
+    let schema = first_schema(vec![database("a")], Vec::new())?;
     let router = Router::init(MemoryStore::new(), schema, config, 0)?;
     let server = Arc::new(Server::new(router));
     let listener = TcpListener::bind("127.0.0.1:0").await?;

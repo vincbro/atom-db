@@ -2,7 +2,7 @@ use std::{error, io, result};
 
 use atom_client::client;
 use atom_core::schema;
-use atom_router::{router, server, store};
+use atom_router::{mover, router, server, store};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -20,6 +20,10 @@ pub enum Error {
     Client(#[from] client::Error),
     #[error("schema: {0}")]
     Schema(#[from] schema::Error),
+    #[error("api: {0}")]
+    Api(#[from] atom_api::Error),
+    #[error("move: {0}")]
+    Move(#[from] mover::Error),
 }
 
 pub type Result<T> = result::Result<T, Error>;

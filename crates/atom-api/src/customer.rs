@@ -16,6 +16,12 @@ pub fn hash_column(hash: RouteHash) -> i64 {
     i64::from_ne_bytes(hash.0.to_ne_bytes())
 }
 
+/// The hash a `route_hash` column holds: the inverse of [`hash_column`].
+#[must_use]
+pub fn column_hash(column: i64) -> RouteHash {
+    RouteHash(u64::from_ne_bytes(column.to_ne_bytes()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -29,6 +35,17 @@ mod tests {
             i64::MIN,
             "the sign bit alone"
         );
+    }
+
+    #[test]
+    fn column_hash_undoes_hash_column() {
+        for hash in [0, 1, 1 << 63, u64::MAX] {
+            assert_eq!(
+                column_hash(hash_column(RouteHash(hash))),
+                RouteHash(hash),
+                "the column keeps every bit both ways"
+            );
+        }
     }
 
     #[test]

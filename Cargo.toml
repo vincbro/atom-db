@@ -19,6 +19,7 @@ readme = "README.md"
 # unused ones. Expected first: anyhow (atom-cli).
 [workspace.dependencies]
 arc-swap = "1"
+atom-api = { path = "crates/atom-api", version = "=0.0.1" }
 atom-client = { path = "crates/atom-client", version = "=0.0.1" }
 atom-core = { path = "crates/atom-core", version = "=0.0.1" }
 atom-router = { path = "crates/atom-router", version = "=0.0.1" }

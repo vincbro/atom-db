@@ -230,12 +230,13 @@ mod tests {
             self.read_rows(database, range)
         }
 
-        fn write(
+        fn copy(
             &self,
-            database: DatabaseId,
+            source: DatabaseId,
+            target: DatabaseId,
             rows: &[Row],
         ) -> impl Future<Output = Result<(), io::Error>> + Send {
-            self.write_rows(database, rows)
+            self.copy_rows(source, target, rows)
         }
 
         fn delete(
@@ -257,10 +258,15 @@ mod tests {
             Ok(rows.expect("memory data cannot fail"))
         }
 
-        async fn write_rows(&self, database: DatabaseId, rows: &[Row]) -> Result<(), io::Error> {
-            if self.drop_writes_to != Some(database) {
+        async fn copy_rows(
+            &self,
+            source: DatabaseId,
+            target: DatabaseId,
+            rows: &[Row],
+        ) -> Result<(), io::Error> {
+            if self.drop_writes_to != Some(target) {
                 self.inner
-                    .write(database, rows)
+                    .copy(source, target, rows)
                     .await
                     .expect("memory data cannot fail");
             }

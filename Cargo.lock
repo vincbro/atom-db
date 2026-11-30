@@ -62,6 +62,7 @@ version = "0.0.1"
 dependencies = [
  "atom-client",
  "atom-core",
+ "atom-router",
  "axum",
  "serde",
  "sqlx",
@@ -110,6 +111,7 @@ dependencies = [
 name = "atom-lab"
 version = "0.0.1"
 dependencies = [
+ "atom-api",
  "atom-client",
  "atom-core",
  "atom-router",

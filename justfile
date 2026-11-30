@@ -186,6 +186,11 @@ _tools:
 load system rates *args: dist
     python3 -I bench/run.py {{ system }} --rates {{ rates }} {{ args }}
 
+# Move a hash range between two databases on the running router (see infra/docker-compose.yml).
+# Prints the report: rows copied and the time of each step in microseconds.
+move first last source target:
+    echo "split {{ first }} {{ last }} {{ source }} {{ target }}" | nc -w 600 127.0.0.1 7100
+
 # Kill the router under load and record the success share and recovery time:
 # just outage push-strict --ttl-ms 5000. Variants: pull, push-strict, push-soft.
 outage variant *args: dist

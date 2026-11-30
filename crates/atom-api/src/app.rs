@@ -91,6 +91,7 @@ async fn start_session<P: Pools>(
     Json(request): Json<StartSession>,
 ) -> Result<Json<Started>> {
     let hash = CustomerId(customer).route_hash();
+    let writing = pools.writing(hash).await?;
     let (id,) = sqlx::query_as(
         "INSERT INTO parking_sessions (customer_id, vehicle_id, started_ms, route_hash) \
          VALUES ($1, $2, (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $3) \
@@ -99,7 +100,7 @@ async fn start_session<P: Pools>(
     .bind(customer)
     .bind(request.vehicle_id)
     .bind(customer::hash_column(hash))
-    .fetch_one(pools.pool(hash).await?)
+    .fetch_one(writing.pool())
     .await?;
     Ok(Json(Started { id }))
 }
@@ -109,6 +110,7 @@ async fn end_session<P: Pools>(
     Path((customer, session)): Path<(i64, i64)>,
 ) -> Result<()> {
     let hash = CustomerId(customer).route_hash();
+    let writing = pools.writing(hash).await?;
     let ended = sqlx::query(
         "UPDATE parking_sessions \
          SET ended_ms = (extract(epoch FROM clock_timestamp()) * 1000)::bigint \
@@ -116,7 +118,7 @@ async fn end_session<P: Pools>(
     )
     .bind(customer)
     .bind(session)
-    .execute(pools.pool(hash).await?)
+    .execute(writing.pool())
     .await?;
     if ended.rows_affected() == 0 {
         return Err(Error::NoSuchSession);

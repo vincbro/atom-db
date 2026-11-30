@@ -17,6 +17,7 @@ name = "atom-propagation"
 path = "src/bin/propagation.rs"
 
 [dependencies]
+atom-api.workspace = true
 atom-client.workspace = true
 atom-core.workspace = true
 atom-router.workspace = true

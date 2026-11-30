@@ -6,6 +6,7 @@
 pub mod app;
 pub mod command;
 pub mod customer;
+mod data;
 mod error;
 mod pools;
 pub mod schema;
@@ -13,5 +14,6 @@ pub mod seed;
 
 pub use command::Command;
 pub use customer::CustomerId;
+pub use data::PgData;
 pub use error::{Error, Result};
-pub use pools::{Pools, Routed, Single};
+pub use pools::{Pools, Routed, Single, Writing};

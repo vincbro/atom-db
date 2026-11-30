@@ -41,6 +41,28 @@ services:
     cpus: 2
     mem_limit: 1g
 
+  # The empty database a shard move moves a range to. Give the schema to it with
+  # `atom-api seed --customers 0 --database-url postgres://atom:atom@localhost:55433/atom`,
+  # start the router with SPARE=b=postgres://atom:atom@db-b:5432/atom, and start the move
+  # with `just move FIRST LAST 0 1`.
+  db-b:
+    profiles: ["move"]
+    image: postgres:17.6
+    environment:
+      POSTGRES_USER: atom
+      POSTGRES_PASSWORD: atom
+      POSTGRES_DB: atom
+    ports:
+      - "127.0.0.1:55433:5432"
+    cpus: 2
+    mem_limit: 2g
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200", "-c", "fsync=on"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atom -d atom"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   # The push and pull systems add a router and an API that asks it where a customer
   # lives. Run one at a time (they share host port 3000):
   #
@@ -52,12 +74,13 @@ services:
       context: ..
       dockerfile: infra/Dockerfile
     entrypoint: ["atom-router"]
-    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--ttl-ms", "${TTL_MS:-5000}", "--database", "a=postgres://atom:atom@db:5432/atom"]
+    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--ttl-ms", "${TTL_MS:-5000}", "--admin", "0.0.0.0:7100", "--spare", "${SPARE:-}", "--database", "a=postgres://atom:atom@db:5432/atom"]
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "127.0.0.1:7000:7000"
+      - "127.0.0.1:7100:7100"
     cpus: 2
     mem_limit: 1g
 

@@ -48,10 +48,13 @@ pub trait Data: Send + Sync {
         range: Range,
     ) -> impl Future<Output = result::Result<Vec<Row>, Self::Error>> + Send;
 
-    /// Writes `rows` to `database`, replacing the ones with the same hash and key.
-    fn write(
+    /// Copies `rows`, which `source` holds, to `target`, replacing the ones there with
+    /// the same hash and key. A row is only its identity and a digest, so the data
+    /// itself is read from `source`.
+    fn copy(
         &self,
-        database: DatabaseId,
+        source: DatabaseId,
+        target: DatabaseId,
         rows: &[Row],
     ) -> impl Future<Output = result::Result<(), Self::Error>> + Send;
 
@@ -164,7 +167,7 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
     ) -> Result<Switched> {
         let started = Instant::now();
         let baseline = self.rows(source, moved).await?;
-        self.write(target, &baseline).await?;
+        self.copy(source, target, &baseline).await?;
         let copy = started.elapsed();
 
         let locked_at = Instant::now();
@@ -245,7 +248,7 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
         let there = self.rows(target, moved).await?;
         let diff = checksum::diff_rows(&held, &there);
         corrected += diff.to_copy.len() + diff.to_delete.len();
-        self.write(target, &diff.to_copy).await?;
+        self.copy(source, target, &diff.to_copy).await?;
         self.data
             .delete(target, &diff.to_delete)
             .await
@@ -275,8 +278,8 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
         self.data.rows(database, range).await.map_err(boxed)
     }
 
-    async fn write(&self, database: DatabaseId, rows: &[Row]) -> Result<()> {
-        self.data.write(database, rows).await.map_err(boxed)
+    async fn copy(&self, source: DatabaseId, target: DatabaseId, rows: &[Row]) -> Result<()> {
+        self.data.copy(source, target, rows).await.map_err(boxed)
     }
 
     /// Gives up on a move whose unlock was not sent: the journal says aborted and the

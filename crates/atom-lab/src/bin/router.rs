@@ -6,22 +6,34 @@
 //! ```
 //!
 //! The first start builds version 1 from the `--database` flags, one equal part of
-//! the hash space for each. Every later start reads the store and ignores them.
+//! the hash space for each, and adds each `--spare` as a database that owns nothing yet.
+//! Every later start reads the store and ignores them. With `--admin ADDR` a line
+//! `split FIRST LAST SOURCE TARGET` on that address moves a range between two databases.
 
-use std::{env, net::SocketAddr, path::PathBuf, process::ExitCode};
+use std::{env, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
 use atom_core::Database;
-use atom_lab::{Error, Result, first_schema};
+use atom_lab::{Error, Result, admin, first_schema};
 use atom_router::{Config, Router, Server, SqliteStore, router};
 use tokio::net::TcpListener;
 
-const USAGE: &str = "usage: atom-router [--listen ADDR] [--store PATH] [--ttl-ms N] [--margin-ms N] --database NAME=URL...";
+const USAGE: &str = "usage: atom-router [--listen ADDR] [--store PATH] [--ttl-ms N] [--margin-ms N] [--admin ADDR] [--spare NAME=URL]... --database NAME=URL...";
 
 struct Options {
     listen: SocketAddr,
     store: PathBuf,
     config: Config,
     databases: Vec<Database>,
+    spares: Vec<Database>,
+    admin: Option<SocketAddr>,
+}
+
+fn database(value: &str) -> Option<Database> {
+    let (name, url) = value.split_once('=')?;
+    Some(Database {
+        name: name.into(),
+        url: url.into(),
+    })
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -33,6 +45,8 @@ fn parse(args: &[String]) -> Result<Options> {
             margin_ms: 500,
         },
         databases: Vec::new(),
+        spares: Vec::new(),
+        admin: None,
     };
     for pair in args.chunks(2) {
         let [flag, value] = pair else {
@@ -44,13 +58,11 @@ fn parse(args: &[String]) -> Result<Options> {
             "--store" => options.store = PathBuf::from(value),
             "--ttl-ms" => options.config.ttl_ms = value.parse().map_err(|_| bad())?,
             "--margin-ms" => options.config.margin_ms = value.parse().map_err(|_| bad())?,
-            "--database" => {
-                let (name, url) = value.split_once('=').ok_or_else(bad)?;
-                options.databases.push(Database {
-                    name: name.into(),
-                    url: url.into(),
-                });
-            }
+            "--admin" => options.admin = Some(value.parse().map_err(|_| bad())?),
+            "--database" => options.databases.push(database(value).ok_or_else(bad)?),
+            // an empty value is no spare, so a compose file can leave it unset
+            "--spare" if value.is_empty() => {}
+            "--spare" => options.spares.push(database(value).ok_or_else(bad)?),
             _ => return Err(Error::Usage(format!("unknown flag {flag}"))),
         }
     }
@@ -61,7 +73,7 @@ fn open(options: &Options) -> Result<Router<SqliteStore>> {
     let store = SqliteStore::open(&options.store)?;
     match Router::open(store, options.config, 0) {
         Err(router::Error::NotInitialised) => {
-            let schema = first_schema(options.databases.clone())?;
+            let schema = first_schema(options.databases.clone(), options.spares.clone())?;
             let store = SqliteStore::open(&options.store)?;
             Ok(Router::init(store, schema, options.config, 0)?)
         }
@@ -78,7 +90,12 @@ async fn run(args: &[String]) -> Result<()> {
         options.listen
     ));
     let listener = TcpListener::bind(options.listen).await?;
-    Server::new(router).serve(listener).await?;
+    let server = Arc::new(Server::new(router));
+    if let Some(admin) = options.admin {
+        let admin = TcpListener::bind(admin).await?;
+        tokio::spawn(admin::serve(Arc::clone(&server), admin));
+    }
+    server.serve(listener).await?;
     Ok(())
 }
 

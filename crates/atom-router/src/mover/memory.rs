@@ -77,13 +77,14 @@ impl Data for MemoryData {
         future::ready(Ok(self.in_range(database, range)))
     }
 
-    fn write(
+    fn copy(
         &self,
-        database: DatabaseId,
+        _source: DatabaseId,
+        target: DatabaseId,
         rows: &[Row],
     ) -> impl Future<Output = Result<(), Infallible>> + Send {
         for row in rows {
-            self.put(database, *row);
+            self.put(target, *row);
         }
         future::ready(Ok(()))
     }
