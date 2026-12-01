@@ -1,0 +1,13 @@
+{
+  "system": "single",
+  "rate": 13000,
+  "warmup_s": 30,
+  "duration_s": 60,
+  "customers": 100000,
+  "write_share": 0.15,
+  "k6_exit": 99,
+  "commit": "d13821a8eab69c70650badf7791501195c61b9f6",
+  "dirty": false,
+  "k6": "k6 v2.4.0 (commit/devel, go1.27.4, darwin/arm64)",
+  "postgres": "postgres (PostgreSQL) 17.6 (Debian 17.6-2.pgdg13+1)"
+}
