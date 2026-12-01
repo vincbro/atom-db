@@ -17,16 +17,16 @@ environment:
 # ------------------------------------------------------- Capacity (requests/second)
 # Highest load with >= 99 % successful requests and p95 < 250 ms.
 capacity:
-  single: 7000
-  pull: null
-  push: null
+  single: 12000
+  pull: 10000
+  push: 12000
 
 # Latency in ms at one fixed load, the same for all three solutions.
 latency:
   load_rps: 4000
-  single: { p50: 0.7, p95: 4.4, p99: 37.4 }
-  pull: { p50: null, p95: null, p99: null }
-  push: { p50: null, p95: null, p99: null }
+  single: { p50: 0.6, p95: 1.1, p99: 4.4 }
+  pull: { p50: 0.7, p95: 1.6, p99: 7.8 }
+  push: { p50: 0.6, p95: 1.1, p99: 5.5 }
 
 # ------------------------------------------- Scaling with the number of databases
 # Push model, capacity (requests/second) per number of PostgreSQL shards.
