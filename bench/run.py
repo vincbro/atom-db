@@ -9,6 +9,10 @@ results/<system>/rate-<rate>/run-<n>/. Nothing is summarised here; bench/report.
 The runs must be repeatable from the commit recorded in meta.json, so a tree with uncommitted
 changes outside results/ is refused unless --allow-dirty is given (and then meta.json says so).
 
+--instances N runs N copies of the push or pull API, with the database pool split between
+them so the database sees the same number of connections. Give each N its own --results
+directory, since the paths below it only name the system and the rate.
+
 CPU in samples.csv is docker's percentage of one core: a container limited to 2 CPUs peaks at 200.
 
     bench/run.py single --rates 200,400,800 --runs 5
@@ -36,6 +40,9 @@ SERVICES = {
 API_SERVICES = ["api", "api-push", "api-pull", "router"]
 DATABASE_URL = "postgres://atom:atom@localhost:55432/atom"
 SEED_BINARY = ROOT / "target" / "dist" / "atom-api"
+API_PORT = 3000
+# connections to the database from all API instances together
+POOL_CONNECTIONS = 32
 SAMPLE_FIELDS = ("t_s", "container", "cpu_percent", "mem_mb", "net_rx_mb", "net_tx_mb", "connections")
 
 
@@ -95,46 +102,64 @@ class Sampler(threading.Thread):
                 file.write(",".join(str(value) for value in row) + "\n")
 
 
-def wait_healthy(args):
+def api_urls(args):
+    """The base URL of every API instance."""
+    if args.instances == 1:
+        return [args.base_url]
+    service = SERVICES[args.system][-1]
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        # An instance that started before the router exits and is restarted; while it is
+        # down, compose prints ":0" or fails.
+        addresses = [subprocess.run(COMPOSE + ["port", "--index", str(index), service, str(API_PORT)],
+                                    text=True, capture_output=True).stdout.strip()
+                     for index in range(1, args.instances + 1)]
+        if all(address and not address.endswith(":0") for address in addresses):
+            return [f"http://{address}" for address in addresses]
+        time.sleep(0.5)
+    sys.exit(f"{service}: not every instance got a port within 60 s")
+
+
+def wait_healthy(urls):
     deadline = time.monotonic() + 120
+    waiting = list(urls)
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(f"{args.base_url}/health", timeout=2) as response:
+            with urllib.request.urlopen(f"{waiting[-1]}/health", timeout=2) as response:
                 if response.status == 200:
-                    return
+                    waiting.pop()
+                    if not waiting:
+                        return
+                    continue
         except OSError:
-            time.sleep(0.5)
-    sys.exit("the API did not become healthy within 120 s")
+            pass
+        time.sleep(0.5)
+    sys.exit(f"not healthy within 120 s: {', '.join(waiting)}")
 
 
 def reset(args):
-    """The same rows, a fresh API process with empty pools and caches."""
+    """The same rows, fresh API processes with empty pools and caches. Returns their URLs."""
     run([str(SEED_BINARY), "seed", "--database-url", DATABASE_URL, "--customers", str(args.customers)])
     services = SERVICES[args.system]
     # the router first, so the API finds it; the API retries until it does
     restart = [service for service in services if service != "db"]
     run(COMPOSE + ["restart", *restart])
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        try:
-            with urllib.request.urlopen(f"{args.base_url}/health", timeout=2) as response:
-                if response.status == 200:
-                    return
-        except OSError:
-            time.sleep(0.5)
-    sys.exit("the API did not become healthy within 60 s after the reset")
+    # a restart may hand out the ports of a range again, so ask after it
+    urls = api_urls(args)
+    wait_healthy(urls)
+    return urls
 
 
 def measure(args, rate, directory):
     directory.mkdir(parents=True, exist_ok=True)
-    reset(args)
+    urls = reset(args)
     started = time.monotonic()
     sampler = Sampler(started)
     sampler.start()
     # k6 exits non-zero when a threshold fails, which is a result and not an error.
     process = subprocess.run(
         ["k6", "run", "--quiet", str(ROOT / "bench" / "workload.js")],
-        env={**os.environ,"RATE": str(rate), "BASE_URL": args.base_url,
+        env={**os.environ,"RATE": str(rate), "BASE_URL": ",".join(urls),
              "CUSTOMERS": str(args.customers), "WARMUP": f"{args.warmup}s",
              "DURATION": f"{args.duration}s", "WRITE_SHARE": str(args.write_share),
              "SUMMARY": str(directory / "k6.json")},
@@ -146,7 +171,7 @@ def measure(args, rate, directory):
     (directory / "k6.log").write_text(process.stdout + process.stderr)
     (directory / "meta.json").write_text(json.dumps({
         "system": args.system, "rate": rate, "warmup_s": args.warmup, "duration_s": args.duration,
-        "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
+        "instances": args.instances, "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
         "commit": run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).strip(), "dirty": dirty(),
         "k6": run(["k6", "version"]).strip(), "postgres": run(COMPOSE + ["exec", "-T", "db", "postgres", "-V"]).strip(),
     }, indent=2) + "\n")
@@ -159,6 +184,7 @@ def main():
     parser.add_argument("system", choices=sorted(SERVICES), help="the system under test")
     parser.add_argument("--rates", required=True, help="comma-separated requests per second, in order")
     parser.add_argument("--runs", type=int, default=5, help="runs per rate (runs_per_level)")
+    parser.add_argument("--instances", type=int, default=1, help="API instances (push and pull only)")
     parser.add_argument("--warmup", type=int, default=30, help="seconds before the measured part")
     parser.add_argument("--duration", type=int, default=60, help="seconds of the measured part")
     parser.add_argument("--customers", type=int, default=100_000)
@@ -172,10 +198,17 @@ def main():
     if not SEED_BINARY.exists():
         sys.exit("build the measured binaries first: just dist")
     services = SERVICES[args.system]
+    if args.instances < 1 or (args.instances > 1 and args.system == "single"):
+        sys.exit("--instances takes a positive number, and more than one only for push and pull")
+    scale = []
+    if args.instances > 1:
+        os.environ["API_PORTS"] = f"{API_PORT}-{API_PORT + args.instances - 1}"
+        os.environ["CONNECTIONS"] = str(max(POOL_CONNECTIONS // args.instances, 1))
+        scale = ["--scale", f"{services[-1]}={args.instances}"]
     stray = [service for service in API_SERVICES if service not in services]
     run(COMPOSE + ["stop", *stray])
-    run(COMPOSE + ["up", "-d", "--build", *services])
-    wait_healthy(args)
+    run(COMPOSE + ["up", "-d", "--build", *scale, *services])
+    wait_healthy(api_urls(args))
     for rate in (int(part) for part in args.rates.split(",")):
         for number in range(1, args.runs + 1):
             directory = args.results / args.system / f"rate-{rate}" / f"run-{number}"

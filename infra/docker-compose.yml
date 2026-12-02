@@ -64,7 +64,9 @@ services:
       retries: 30
 
   # The push and pull systems add a router and an API that asks it where a customer
-  # lives. Run one at a time (they share host port 3000):
+  # lives. Run one at a time (they share host port 3000). To run several instances, give
+  # them a port range and split the pool: API_PORTS=3000-3003 CONNECTIONS=8 and
+  # `--scale api-push=4` (bench/run.py --instances does this).
   #
   #   docker compose --profile push up -d --build db router api-push
   #   docker compose --profile pull up -d --build db router api-pull
@@ -92,9 +94,9 @@ services:
     depends_on:
       - router
     restart: on-failure
-    command: ["serve", "--routing", "push", "--router", "router:7000", "--lease", "${LEASE:-strict}", "--listen", "0.0.0.0:3000", "--connections", "32"]
+    command: ["serve", "--routing", "push", "--router", "router:7000", "--lease", "${LEASE:-strict}", "--listen", "0.0.0.0:3000", "--connections", "${CONNECTIONS:-32}"]
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${API_PORTS:-3000}:3000"
     cpus: 2
     mem_limit: 1g
 
@@ -106,9 +108,9 @@ services:
     depends_on:
       - router
     restart: on-failure
-    command: ["serve", "--routing", "pull", "--router", "router:7000", "--pull-connections", "16", "--listen", "0.0.0.0:3000", "--connections", "32"]
+    command: ["serve", "--routing", "pull", "--router", "router:7000", "--pull-connections", "16", "--listen", "0.0.0.0:3000", "--connections", "${CONNECTIONS:-32}"]
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${API_PORTS:-3000}:3000"
     cpus: 2
     mem_limit: 1g
 

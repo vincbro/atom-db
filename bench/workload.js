@@ -6,7 +6,8 @@
 // the same rate; only the `measure` phase counts towards the thresholds and the report.
 //
 //   RATE        requests per second (required)
-//   BASE_URL    the API, default http://127.0.0.1:3000
+//   BASE_URL    the API, default http://127.0.0.1:3000; several instances separated by commas
+//               share the requests evenly
 //   CUSTOMERS   customers in the seeded data, default 100000
 //   WARMUP      default 30s
 //   DURATION    the measured part, default 60s
@@ -16,7 +17,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 
-const BASE = __ENV.BASE_URL || 'http://127.0.0.1:3000';
+const BASES = (__ENV.BASE_URL || 'http://127.0.0.1:3000').split(',');
 const CUSTOMERS = Number(__ENV.CUSTOMERS || 100000);
 const RATE = Number(__ENV.RATE);
 const WARMUP = __ENV.WARMUP || '30s';
@@ -79,17 +80,18 @@ function customer() {
 export default function () {
   const id = customer();
   const pick = Math.random();
+  const base = BASES[Math.floor(Math.random() * BASES.length)];
   let response;
   if (pick < WRITE_SHARE) {
     // Every customer has a vehicle 1.
-    response = http.post(`${BASE}/customers/${id}/sessions`, JSON.stringify({ vehicle_id: 1 }), {
+    response = http.post(`${base}/customers/${id}/sessions`, JSON.stringify({ vehicle_id: 1 }), {
       headers: { 'Content-Type': 'application/json' },
       tags: { op: 'write' },
     });
   } else if (pick < WRITE_SHARE + (1 - WRITE_SHARE) / 2) {
-    response = http.get(`${BASE}/customers/${id}/vehicles`, { tags: { op: 'vehicles' } });
+    response = http.get(`${base}/customers/${id}/vehicles`, { tags: { op: 'vehicles' } });
   } else {
-    response = http.get(`${BASE}/customers/${id}/sessions`, { tags: { op: 'sessions' } });
+    response = http.get(`${base}/customers/${id}/sessions`, { tags: { op: 'sessions' } });
   }
   check(response, { ok: (r) => r.status === 200 });
 }

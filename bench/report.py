@@ -9,6 +9,8 @@ median above the knee never counts. Only the measured phase counts; the warm-up 
 
     bench/report.py single                     # print the table
     bench/report.py single --load-rps 400      # also fill capacity and latency in results.yaml
+    bench/report.py resources                  # the router's CPU and memory per instance count,
+                                               # from results/resources, into results.yaml
 """
 
 import argparse
@@ -78,12 +80,40 @@ def set_value(text, section, pattern, replacement):
     return text[: block.start()] + new + text[block.end():]
 
 
+def router_resources(results):
+    """Fill router_resources from results/resources/instances-<n>/<system>/rate-*/run-*."""
+    text = YAML.read_text()
+    found = 0
+    print(f"{'instances':>9} {'system':>6} {'runs':>4} {'cpu %':>7} {'mem MB':>7}")
+    for level in sorted((results / "resources").glob("instances-*"), key=lambda p: int(p.name[10:])):
+        instances = int(level.name[10:])
+        for system in ("push", "pull"):
+            runs = [read_run(d) for d in sorted(level.glob(f"{system}/rate-*/run-*")) if (d / "k6.json").exists()]
+            if not runs:
+                continue
+            found += 1
+            router = [run["resources"]["atom-router-1"] for run in runs]
+            cpu = statistics.median(sample["cpu"] for sample in router)
+            mem = statistics.median(sample["mem"] for sample in router)
+            print(f"{instances:>9} {system:>6} {len(runs):>4} {cpu:>7.1f} {mem:>7.1f}")
+            for field, value in (("cpu", cpu), ("mem", mem)):
+                text = set_value(text, "router_resources",
+                                 rf"(instances: {instances},.*?{system}_{field}: )(?:null|[\d.]+)", rf"\g<1>{value:.1f}")
+    if not found:
+        sys.exit(f"no runs under {results / 'resources'}")
+    YAML.write_text(text)
+    print(f"wrote {YAML.relative_to(ROOT)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("system")
     parser.add_argument("--load-rps", type=int, help="the rate whose latency goes into results.yaml")
     parser.add_argument("--results", type=Path, default=ROOT / "results")
     args = parser.parse_args()
+    if args.system == "resources":
+        router_resources(args.results)
+        return
 
     levels = {}
     for rate_dir in sorted((args.results / args.system).glob("rate-*"), key=lambda p: int(p.name[5:])):
