@@ -7,7 +7,7 @@
 //
 //   RATE        requests per second (required)
 //   BASE_URL    the API, default http://127.0.0.1:3000; several instances separated by commas
-//               share the requests evenly
+//               share the virtual users evenly
 //   CUSTOMERS   customers in the seeded data, default 100000
 //   WARMUP      default 30s
 //   DURATION    the measured part, default 60s
@@ -80,7 +80,9 @@ function customer() {
 export default function () {
   const id = customer();
   const pick = Math.random();
-  const base = BASES[Math.floor(Math.random() * BASES.length)];
+  // One instance per virtual user: a user that picked one per request would hold a
+  // connection to each, and the load generator runs out of ports.
+  const base = BASES[__VU % BASES.length];
   let response;
   if (pick < WRITE_SHARE) {
     // Every customer has a vehicle 1.
