@@ -26,9 +26,9 @@
 
 == Trade-offs
 
-*Strict or soft TTL.* Strict TTL is the easiest to reason about but makes the router an availability dependency after one lease period. Soft TTL gives better availability but requires that the router never starts a move of a range until all instances have acknowledged or expired (@sec-leases).
+*Strict or soft TTL.* Strict TTL is the easiest to reason about but makes the router an availability dependency after one lease period. Soft TTL keeps reads available, at the price of reads that may be stale if a move happened while the instance was cut off. Writes stop under both once the lease has run out (@sec-leases).
 
-*Length of the write lock.* The final comparison happens under the write lock, so the length of the lock follows how much has changed since the previous round and the size of the range. If the write load is high, more rounds are needed before the lock, or hashes that are maintained continuously instead of recomputed.
+*Length of the write lock.* The comparisons happen under the write lock and read the whole range from both databases, so the lock grows with the size of the range. Moving smaller ranges shortens it. So would checksums computed in the databases or maintained continuously, which are not built.
 
 *Simplicity against responsibility.* Local routing takes the router out of the data plane, but in return Atom takes over responsibility for consistency, locking and moves, which a system such as Citus handles for its users @citus-docs. Atom has no replication, consensus or automatic rebalancing. Where an established solution exists and fits, it is a better choice than building one's own.
 
@@ -42,8 +42,8 @@ The conclusions apply to this prototype and this test environment only. The test
 
 == Further work
 
-- Automatic rebalancing based on the data the clients already report.
+- Automatic rebalancing, with the instances reporting their load.
 - Replication of both data and the control service, so that the control service is not a single point of failure for changes.
-- A finer grid for write locks, if a lock turns out to hold back too much traffic.
-- Continuously maintained checksum trees for shorter write locks.
+- Locks for pull instances, which today take no part in them.
+- Convergence rounds before the lock, and checksums computed in the databases, for shorter write locks.
 - Own runs of established sharding systems, such as Citus, on the same hardware as Atom.

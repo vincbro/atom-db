@@ -6,7 +6,7 @@
 
 The source code is in the repository `vincbro/atom-db`. Raw data, test scripts, program versions and configurations are kept under `results/` so that the experiments can be repeated.
 
-Capacity and latency were measured at commit `d13821a`.
+Capacity and latency were measured at commit `d13821a`, the shard moves at `ad86c10`.
 
 #todo[Add the commit ids of the remaining measurements when they are run.]
 

@@ -7,7 +7,7 @@ This chapter describes what was built, what was measured and how push, pull and 
 
 == Prototype and test data
 
-I built the API library, the routing function, the control service and a command-line tool in Rust, with Axum and SQLx against PostgreSQL @postgresql-docs. Rust was chosen to keep the prototype's own resource use low, so that the measurements mainly show the cost of the architecture @klabnik-nichols-2023. The language compiles to machine code and has no garbage collector that could cause pauses.
+I built the client library, the routing function, the control service and an example API in Rust, with Axum and SQLx against PostgreSQL @postgresql-docs. Rust was chosen to keep the prototype's own resource use low, so that the measurements mainly show the cost of the architecture @klabnik-nichols-2023. The language compiles to machine code and has no garbage collector that could cause pauses.
 
 Every data record belongs to a customer, and the customer id is the shard key. The hash space is divided into ranges, each held by one physical database, which means that part of the data can be moved without changing the shard key. The test data contains many customers with different amounts of data and traffic, where a few customers account for a large share of the load. All tests use the same tables, indexes, queries and connection pools.
 
@@ -40,7 +40,7 @@ The workload is a mix of reads and writes against the tables `customers`, `vehic
 
 I define *capacity* as the highest load at which at least 99 percent of requests succeed and p95 is below 250 milliseconds. p95 and p99 are the 95th and 99th percentiles of the response time. A run counts as *correct* if no acknowledged writes are lost or end up on the wrong shard.
 
-Besides capacity and latency, I measure the processor and memory use of the control service at different numbers of API instances, the time to spread and acknowledge a new routing version, how many requests use stale routing data, and what happens to traffic when the control service cannot be reached. During a shard move I measure time, errors and the length of the write lock, as well as requests sent to the wrong shard and differences between the source and target databases.
+Besides capacity and latency, I measure the processor and memory use of the control service at different numbers of API instances, the time to spread and acknowledge a new routing version, and what happens to traffic when the control service cannot be reached. During a shard move I measure time, errors, the length of the write lock and the writes held at it. I also count acknowledged writes that are missing from the database that owns them, and rows written to the source after the final comparison.
 
 == How the solutions are compared <sec-comparison-method>
 

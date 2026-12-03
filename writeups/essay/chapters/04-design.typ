@@ -36,56 +36,46 @@ Lookup happens in two layers:
 + *Layer one, customer overrides:* a hash table from `RouteHash` to database. If it hits, that database is used.
 + *Layer two, ranges:* a sorted array of ranges, each pointing to a physical database. A binary search finds the range that holds the hash.
 
-The first lookup takes constant time and the second logarithmic time in the number of ranges, which is about ten in the experiments. Each request needs one hash computation, one table lookup and one binary search. The whole table, with its version number, both layers and the directory of databases, is an immutable structure that is replaced with a single atomic pointer swap. Every request therefore sees a consistent version, and an installation can never show a new override together with an old range table. Locks are not part of this structure, since a lock changes without a new version and is undone by a timeout. Each instance keeps them next to the table, so installing a new table never has to rebuild them.
+The first lookup takes constant time and the second logarithmic time in the number of ranges. Each request needs one hash computation, one table lookup and one binary search. The whole table, with its version number, both layers and the directory of databases, is an immutable structure that is replaced with a single atomic pointer swap. Every request therefore sees a consistent version, and an installation can never show a new override together with an old range table. Locks are not part of this structure, since a lock changes without a new version and is undone by a timeout. Each instance keeps them next to the table, so installing a new table never has to rebuild them.
 
 A customer is not bound to its range. The range only says where the customer lives by default. A single customer that loads its database too hard can be moved out with an override.
 
 == Leases, heartbeats and locks <sec-leases>
 
-Every routing table the router sends to an instance carries a lease, a time to live (TTL) that is separate for each client. Every new table renews the client's lease. When the time approaches zero, the instance requests a renewal over the TCP connection, which acts as the router's heartbeat: the router sees which connections are alive and which have drifted away. The lease also gives a safe bound for disconnected instances. After the last renewal plus the lease time and a margin, the router can count on the instance no longer using its old table @gray-cheriton-1989.
+Every routing table the router sends to an instance carries a lease, a time to live (TTL) that is separate for each client. Every new table renews the lease, and the instance also asks for a renewal three times per lease over the TCP connection. This is the router's heartbeat: it sees which connections are alive. The lease gives a safe bound for disconnected instances. After the last renewal plus the lease time and a margin, the router can count on the instance no longer writing with its old table @gray-cheriton-1989. The router therefore keeps waiting for an instance whose connection has dropped until that moment.
 
-Locks are range-based, so only the affected part of the hash space is locked and everything else continues. The router sends a lock, each instance stops accepting new writes to the range, lets in-flight writes finish and replies with a confirmation. When the work is done, the router sends an unlock, which always contains a new routing table. Reads are never blocked. A write that waited for the lock looks up its route after it wakes, so that it lands on the new owner. The lock has a lease of its own: if no unlock arrives within the time limit, the instance unlocks with the old table and the move is aborted.
+Locks are range-based. The hash space is divided into a grid of equal cells, 1,024 in the experiments, and a lock covers the cells that a range touches, so everything else continues. The router sends a lock, each instance stops accepting new writes to the cells, lets in-flight writes finish and replies with a confirmation. When the work is done, the router sends an unlock, which always contains a new routing table. Reads are never blocked. A write that waited for the lock looks up its route after it wakes, so that it lands on the new owner. An instance that connects or reconnects during a lock is sent the lock before it can serve. The lock has a time limit of its own: if no unlock arrives in time, the instance releases it and keeps the old table, and the router aborts the move. Locks reach push instances only, so a move is not safe while pull instances write.
 
-The lease can be interpreted in two ways when the router cannot be reached. With *strict TTL*, the instance stops serving requests when the lease has expired. With *soft TTL*, it keeps serving every range that is not about to be moved. Soft TTL gives better availability, but requires that the router never starts a move of a range until all instances have acknowledged the new version or their leases have run out. Both variants are measured in @sec-outage.
+When the lease has run out, an instance can behave in two ways. With *strict TTL* it stops serving requests. With *soft TTL* it keeps answering reads from the table it holds, but refuses writes, since an instance that cannot reach the router cannot know what is being moved. A write checks the lease again after waiting at a lock. Soft TTL thus keeps reads available during an outage at the price of possibly stale reads.
 
 == Shard moves with checksum trees <sec-move>
 
-A shard move should not have to stop writes during the copy. One alternative would be to let every client record its writes and send them to the router at the lock. That works poorly: the clients' logs have no common order, so an older write can be applied on top of a newer one, and if a client dies its log is lost. Atom therefore compares the source and target databases with a checksum tree @merkle-1987, and the clients do not need to know that a move is in progress.
+A shard move should not have to stop writes during the copy. One alternative would be to let every client record its writes and send them to the router at the lock. That works poorly: the clients' logs have no common order, so an older write can be applied on top of a newer one, and if a client dies its log is lost. Atom therefore compares the source and target databases themselves, with a checksum tree @merkle-1987, and the clients do not need to record anything.
 
-The move of a range, for example the upper half of the hash space from database A to a newly registered database B, proceeds as follows:
+The move of a range, for example the upper half of the hash space from database A to an empty database B registered at the router, proceeds as follows:
 
-+ *Baseline:* the router builds a checksum tree over the range in A and copies the range to B. Writes continue to A in the meantime.
-+ *Convergence:* the trees in A and B are compared. Where a branch differs it is split into smaller parts until the differing rows are found, and only those rows are copied again. Each round is smaller than the last.
++ *Copy:* the rows of the range are read from A and written to B. Writes continue to A in the meantime.
 + *Lock:* the router locks the range. When all instances have confirmed, A has no in-flight writes to the range.
-+ *Final comparison:* a last comparison is made and any differences are copied. If anything still differs, the move is aborted.
++ *Comparison:* the range is read from both databases and their checksum trees are compared. If they differ, the differing rows are copied or deleted in B and both are read and compared once more. If they still differ, the move is aborted. It is also aborted if the comparison outlasts the time limit of the lock.
 + *Unlock:* the router sends an unlock with the new table, in which the range points to B. The instances acknowledge the new version.
-+ *Prune:* only when all instances have acknowledged, or their leases have expired, is the range deleted from A.
++ *Prune:* only when all instances have acknowledged, or the leases of those that disconnected have run out, is the range deleted from A. If an instance does not acknowledge in time, A keeps its rows.
 
-The trees divide the rows into buckets by hash value and not by position, so an insert or delete affects only one bucket. A row that exists on only one side produces a differing bucket, so no tombstones are needed for deletes. The write lock holds from step 3 to step 5, and its length is determined by how much has changed since the previous comparison.
+A row is represented by its hash, its key and a digest of its columns. The trees divide the rows into buckets by hash value and not by position, so a row that exists on only one side changes only its own bucket, and no tombstones are needed for deletes. The write lock holds from step 2 until the unlock in step 4. Its length is determined mainly by the size of the range, because each comparison reads all of it. Repeated convergence rounds before the lock were planned but are not built.
 
-The safety invariant is that no acknowledged write may be lost or end up on the wrong shard. It is checked with the range's checksums in the source and the target, and by counting requests routed to a shard that does not own the key.
+The safety invariant is that no acknowledged write may be lost or end up on the wrong shard. The comparison checks that the two databases are equal at the switch. Before pruning, the router compares A with what it held at that comparison, counts every row added, changed or removed since, and leaves added and changed rows in A. The count is of rows, not of requests, and does not see reads. Lost writes are counted by the load test, which looks up every acknowledged write on the database that owns it.
 
 == Code structure and usage <sec-code>
 
-The code is a Cargo workspace with five crates. `atom-core` holds the shared types, the protocol and the checksum tree. `atom-client` is the library the application uses, with local routing, leases and locks. `atom-router` is the router as a library, where storage and data movement are plugged in through traits. `atom-cli` is the command-line tool, and `atom-db` is the library users add, which bundles the client and the router, version-locked so that they can never drift apart.
+The code is a Cargo workspace. `atom-core` holds the shared types, the protocol and the checksum tree. `atom-client` is the library the application uses, with local routing, leases and locks. `atom-router` is the router as a library, where storage and data movement are plugged in through traits. `atom-api` is the example application that is measured, and `atom-lab` holds the processes of the experiments. `atom-db`, which re-exports the client and the router, and `atom-cli`, an operator tool, are reserved for later and are not part of what is measured.
 
 The application writes to the database through a write guard, which lets the lock protocol know when in-flight writes have finished:
 
 ```rust
-let write = atom.write(&customer_id).await?; // waits at a lock, looks up after waiting
+let write = client.write(hash).await?; // waits at a lock, looks up after waiting
 sqlx::query("insert into parking_sessions (route_hash, ...) values ($1, ...)")
-    .bind(write.route_hash())
-    .execute(write.pool())
+    .execute(&pools[write.database().0])
     .await?;
-drop(write); // in-flight writes decrease by one
+drop(write); // one write fewer in flight
 ```
 
-The operator works with the `atdb` command:
-
-```sh
-atdb register db --url postgres://... --name orders-2 --host ROUTER:PORT
-atdb split 0x8000000000000000 --name orders-2 --host ROUTER:PORT
-atdb status --host ROUTER:PORT
-```
-
-#todo[The command-line tool is only planned in the README. Check that the examples match the finished code, and replace the code example with what was actually built.]
+There is no command-line tool. A move is started by sending the line `split FIRST LAST SOURCE TARGET` to the router's administration port, where `FIRST` and `LAST` are the ends of the hash range and the databases are given by number.
