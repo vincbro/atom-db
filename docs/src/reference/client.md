@@ -40,6 +40,8 @@ When the lease runs out, `Mode::Push { policy }` decides:
 - `Policy::Strict`: `lookup` fails with `LeaseExpired` until the router has been heard from again.
 - `Policy::Soft`: `lookup` keeps answering from the schema held. `is_leased()` still says the lease is over.
 
+Under either policy `write` needs a running lease, and checks it again after waiting at a lock: the router stops waiting for a client once its lease ends, so a move may be going on without it.
+
 A push client whose connection ends turns `is_connected()` false and tries to reach the router every 100 ms. It says `Hello` with the version it holds, so the router sends a schema only if the client is behind, and then `Renew`, whose answer brings the lease back. A pull client has no lease: when the router is down its check fails and so does the lookup. `atom-api serve --lease strict|soft` picks the policy.
 
 ## Range locks and the write guard
@@ -51,8 +53,10 @@ The lock grid is the one the schema names: `2^lock_bits` equal cells, and the ce
 The handshake, for a push client:
 
 1. `Lock`: the client holds the area, starts a timer of `timeout_ms`, waits for the writes in flight there to finish and sends `LockConfirm`.
-2. `Unlock`: the client installs the schema it carries, **then** releases the lock, so a write that waited sees the new owner, and sends `Ack`.
+2. `Unlock`: the client installs the schema it carries, **then** releases the lock, so a write that waited sees the new owner, and sends `Released` with the number of writes that waited, then `Ack`.
 3. If no `Unlock` comes within the timeout, the client lets the lock go and keeps the schema it has. The router aborts the move.
+
+A client that connects while a move is locked is sent the `Lock` ahead of the schema, and `connect` returns with the area already held.
 
 A pull client takes no part in locks: the router does not know it is there, so it is never sent a `Lock`. The experiments that move a shard run on push clients.
 

@@ -55,7 +55,8 @@ router.install(next, now_ms)?;
 | `renew(client, now)` | Records the renewal time. |
 | `ack(client, version, now)` | Records the version the client holds and logs the ack. |
 | `check(version)` | The answer to a pull client's version check: the schema frame if it is behind and the shared `Current` frame if not. It changes nothing and the client is not remembered. |
-| `disconnect(client)` | Drops a client's record when its connection ends. |
+| `disconnect(client, now)` | Marks a client whose connection ended. It is still waited for until its lease ends. |
+| `expire(now)` and `next_expiry_ms()` | Forget the disconnected clients whose lease has ended, and say when the next one does. |
 | `schema_for(client, now)` | The current schema for a client, which gets a new lease with it. |
 | `clients_behind()` | The clients that have not got the current version, for a push. |
 | `lease_end_ms(client)` | Last renewal plus the lease plus the margin: when the client can surely no longer use its old schema. |

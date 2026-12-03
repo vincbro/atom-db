@@ -10,9 +10,12 @@
 //!    If they still differ, abort: nothing has moved.
 //! 4. Send `Unlock` with the schema that points the range at the target, and wait
 //!    until every client has acked it.
-//! 5. Delete the range from the source, and journal the move as done.
+//! 5. Count the rows the source got, lost or changed since the comparison in step 3:
+//!    each is a write that went to a database that no longer owns it. Delete the rest of
+//!    the range from the source, and journal the move as done.
 
 use std::{
+    collections::HashSet,
     error::Error as StdError,
     future::Future,
     result,
@@ -89,6 +92,12 @@ pub struct Report {
     pub copied: usize,
     /// Rows the lock-time comparison had to copy or delete again.
     pub corrected: usize,
+    /// Rows of the range that were added, changed or removed on the source after the
+    /// lock-time comparison, seen once every client had acked. Rows added or changed
+    /// are left on the source. It counts rows, not requests, and never sees a read.
+    pub wrong_shard_writes: usize,
+    /// Writes that waited at the lock, summed over the clients that acked the unlock.
+    pub held_writes: u64,
     pub copy: Duration,
     pub confirm: Duration,
     pub compare: Duration,
@@ -99,15 +108,25 @@ pub struct Report {
 }
 
 /// What the steps before the unlock measured, and the unlock's send time to wait from.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 struct Switched {
     sent: Instant,
     copied: usize,
     corrected: usize,
+    /// The source's rows of the range as the final comparison saw them.
+    compared: Vec<Row>,
     copy: Duration,
     confirm: Duration,
     compare: Duration,
     locked: Duration,
+}
+
+/// Both sides of the range as one comparison read them.
+#[derive(Debug)]
+struct Compared {
+    equal: bool,
+    source: Vec<Row>,
+    target: Vec<Row>,
 }
 
 /// Runs moves against a server and the data behind it.
@@ -177,8 +196,14 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
             .map_err(|_| Error::NotConfirmed(id))?;
 
         let compare_at = Instant::now();
-        let corrected = self.converge(id, moved, source, target).await?;
+        let (corrected, compared) = self.converge(id, moved, source, target).await?;
         let compare = compare_at.elapsed();
+        // a client lets go on its own after the timeout, and may then have written to the
+        // source behind the comparison
+        let lapses = Duration::from_millis(u64::from(self.settings.lock_timeout_ms));
+        if locked_at.elapsed() >= lapses {
+            return Err(Error::LockLapsed(id));
+        }
 
         let next = self.server.version().0 + 1;
         let schema = self
@@ -190,6 +215,7 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
             sent,
             copied: baseline.len(),
             corrected,
+            compared,
             copy,
             confirm,
             compare,
@@ -197,7 +223,8 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
         })
     }
 
-    /// Waits for every client to ack the unlock, then removes the range from the source.
+    /// Waits for every client to ack the unlock, counts the writes the source got after the
+    /// comparison, then removes from it every row that is still as compared.
     async fn finish(
         &self,
         id: MoveId,
@@ -213,7 +240,18 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
         .map_err(|_| Error::NotAcked(id))?;
 
         let prune_at = Instant::now();
-        let leaving = self.rows(source, moved).await?;
+        let left = self.rows(source, moved).await?;
+        let strays = checksum::diff_rows(&left, &switched.compared);
+        // a stray row is the only copy of its write, so it stays on the source
+        let written: HashSet<(RouteHash, u64)> = strays
+            .to_copy
+            .iter()
+            .map(|row| (row.hash, row.key))
+            .collect();
+        let leaving: Vec<Row> = left
+            .into_iter()
+            .filter(|row| !written.contains(&(row.hash, row.key)))
+            .collect();
         self.data.delete(source, &leaving).await.map_err(boxed)?;
         self.server.advance_move(id, MoveStep::Done)?;
         Ok(Report {
@@ -221,6 +259,8 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
             moved,
             copied: switched.copied,
             corrected: switched.corrected,
+            held_writes: self.server.held_writes(id),
+            wrong_shard_writes: strays.to_copy.len() + strays.to_delete.len(),
             copy: switched.copy,
             confirm: switched.confirm,
             compare: switched.compare,
@@ -231,47 +271,52 @@ impl<'run, S: Store + Send + 'static, D: Data> Mover<'run, S, D> {
     }
 
     /// Makes the target equal to the source while the range is locked, and checks it:
-    /// compare, copy what differs, compare again. Returns how many rows it had to correct.
+    /// compare, copy what differs, compare again. Returns how many rows it had to correct,
+    /// and the source's rows that the target was found equal to.
     async fn converge(
         &self,
         id: MoveId,
         moved: Range,
         source: DatabaseId,
         target: DatabaseId,
-    ) -> Result<usize> {
-        let (from, to) = self.trees(moved, source, target).await?;
-        let mut corrected = 0;
-        if from.differing(&to)?.is_empty() {
-            return Ok(corrected);
+    ) -> Result<(usize, Vec<Row>)> {
+        let first = self.compare(moved, source, target).await?;
+        if first.equal {
+            return Ok((0, first.source));
         }
-        let held = self.rows(source, moved).await?;
-        let there = self.rows(target, moved).await?;
-        let diff = checksum::diff_rows(&held, &there);
-        corrected += diff.to_copy.len() + diff.to_delete.len();
+        // both sides were read under the lock, so the differences are among these rows
+        let diff = checksum::diff_rows(&first.source, &first.target);
         self.copy(source, target, &diff.to_copy).await?;
         self.data
             .delete(target, &diff.to_delete)
             .await
             .map_err(boxed)?;
 
-        let (from, to) = self.trees(moved, source, target).await?;
-        if from.differing(&to)?.is_empty() {
-            Ok(corrected)
+        let second = self.compare(moved, source, target).await?;
+        if second.equal {
+            Ok((diff.to_copy.len() + diff.to_delete.len(), second.source))
         } else {
             Err(Error::StillDiffers(id))
         }
     }
 
-    async fn trees(
+    /// Reads the range on both sides at once and compares their checksum trees.
+    async fn compare(
         &self,
         moved: Range,
         source: DatabaseId,
         target: DatabaseId,
-    ) -> Result<(Tree, Tree)> {
+    ) -> Result<Compared> {
+        let (held, there) = tokio::join!(self.rows(source, moved), self.rows(target, moved));
+        let (held, there) = (held?, there?);
         let depth = self.settings.depth;
-        let from = Tree::build(moved, depth, self.rows(source, moved).await?)?;
-        let to = Tree::build(moved, depth, self.rows(target, moved).await?)?;
-        Ok((from, to))
+        let from = Tree::build(moved, depth, held.iter().copied())?;
+        let to = Tree::build(moved, depth, there.iter().copied())?;
+        Ok(Compared {
+            equal: from.differing(&to)?.is_empty(),
+            source: held,
+            target: there,
+        })
     }
 
     async fn rows(&self, database: DatabaseId, range: Range) -> Result<Vec<Row>> {

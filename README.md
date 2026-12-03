@@ -63,7 +63,8 @@ These commands are the planned interface, not yet implemented.
 - Each client reads its local routing schema for ~99% of requests, with no router involvement.
 - Every schema sent to a client carries a **TTL, per client**. Any schema update refreshes that client's TTL.
 - When the TTL reaches 0 the client must request a fresh schema. This doubles as a **heartbeat**: the router learns which connections are alive and which have drifted.
-- The TTL is also the safety bound for disconnected clients: after `last_renewal + TTL + margin` the router knows a client can no longer use its old schema.
+- The TTL is also the safety bound for disconnected clients: after `last_renewal + TTL + margin` the router knows a client can no longer write with its old schema. A client whose connection drops is waited for until then.
+- When the TTL has run out, a **strict** client stops serving. A **soft** client keeps answering reads from the schema it holds, but refuses writes, since it cannot know what is being moved.
 
 ### Routing layers
 
@@ -111,6 +112,7 @@ Messages between the router and a client are length-prefixed frames: a `u32` byt
 | 7 | `Unlock` | router to client | `lock id`, `ttl_ms`, the schema |
 | 8 | `Check` | client to router | `version` |
 | 9 | `Current` | router to client | none |
+| 10 | `Released` | client to router | `lock id`, `held` |
 
 - The schema is sent whole: version, lock bits, routes, overrides (sorted by hash, so the same schema always gives the same bytes) and the database directory, where a removed database is a hole so ids stay put.
 - A frame is at most 16 MiB. `decode` answers "not all here yet" for a frame that is still arriving, and an error for bytes that can never be a message. A decoder returns an error on a short frame, an unknown tag, a length over the limit, trailing bytes or a corrupt schema, and never panics. A received schema is rebuilt with `Schema::new`, so it passes `validate` like a schema from the store.
@@ -126,6 +128,9 @@ Messages between the router and a client are length-prefixed frames: a `u32` byt
 - Handshake: router sends `Lock(range)`, each client holds new writes to the range, drains in-flight writes, replies `LockConfirm`. After the work, router sends `Unlock(new_schema)`. An unlock always carries a new schema.
 - Writes held at a lock must look up their route *after* waking, so they land on the new owner.
 - Clients auto-unlock (and the change aborts) if no `Unlock` arrives within a lock timeout.
+- A client that connects or reconnects during a lock is sent the `Lock` ahead of the schema.
+- After the `Unlock` a client reports in `Released` how many writes had waited.
+- Locks reach push clients only. A move while pull clients write is not safe.
 
 ### Dynamic sharding (non-locking split)
 

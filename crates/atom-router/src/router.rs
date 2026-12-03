@@ -43,6 +43,8 @@ pub struct Config {
 struct Client {
     version: Version,
     last_renewal_ms: u64,
+    /// Whether its connection is up. A client without one is kept until its lease ends.
+    connected: bool,
 }
 
 /// The single router: the authoritative schema, the clients that hold it, and the
@@ -57,9 +59,13 @@ struct Client {
 /// - `frame` is `schema` encoded as the message every client gets, and `current`
 ///   is the answer to a check from a client that is not behind.
 /// - No client holds, or has acked, a version above `schema`'s.
+/// - A client that has disconnected is remembered, and waited for like any other,
+///   until `expire` is called after its lease has ended: until then it may still
+///   serve and write with what it holds.
 /// - No two moves that hold an area (see [`MoveStep::is_active`]) overlap.
 /// - `moves` is what the store holds: a move is stored with its step before the
 ///   step is acted on, and a move only goes forward.
+/// - A lock frame is kept only for a move that is `Locked`.
 ///
 /// An ack is the one thing logged late: it waits in memory until a batch is full or
 /// something else is written, since a client does not wait for its ack to be on disk.
@@ -73,6 +79,10 @@ pub struct Router<S: Store> {
     clients: HashMap<ClientId, Client>,
     moves: BTreeMap<MoveId, MoveRecord>,
     confirmed: HashMap<MoveId, HashSet<ClientId>>,
+    /// The `Lock` of every move that is locked, for a client that connects meanwhile.
+    locks: BTreeMap<MoveId, Frame>,
+    /// The writes the clients said had waited at each move's lock.
+    held_writes: HashMap<MoveId, u64>,
     pending_acks: Vec<AuditEntry>,
 }
 
@@ -127,6 +137,8 @@ impl<S: Store> Router<S> {
             clients: HashMap::new(),
             moves,
             confirmed: HashMap::new(),
+            locks: BTreeMap::new(),
+            held_writes: HashMap::new(),
             pending_acks: Vec::with_capacity(ACK_BATCH),
         }
     }
@@ -207,6 +219,7 @@ impl<S: Store> Router<S> {
             Client {
                 version,
                 last_renewal_ms: now_ms,
+                connected: true,
             },
         );
         Ok((version < self.schema.version()).then(|| Arc::clone(&self.frame)))
@@ -230,10 +243,31 @@ impl<S: Store> Router<S> {
         Ok(Arc::clone(frame))
     }
 
-    /// A client has gone: its record is dropped, and it says `Hello` again if it returns.
-    pub fn disconnect(&mut self, client: ClientId) {
-        self.clients.remove(&client);
+    /// A client's connection has ended. Its record stays until its lease ends, and it
+    /// says `Hello` again, as a new client, if it returns.
+    pub fn disconnect(&mut self, client: ClientId, now_ms: u64) {
+        if let Some(held) = self.clients.get_mut(&client) {
+            held.connected = false;
+        }
+        self.expire(now_ms);
+    }
+
+    /// Forgets the disconnected clients whose lease has ended by `now_ms`.
+    pub fn expire(&mut self, now_ms: u64) {
+        let config = self.config;
+        self.clients
+            .retain(|_, held| held.connected || now_ms < lease_end(held, config));
         self.check_invariants();
+    }
+
+    /// When the next disconnected client's lease ends, if any is waiting for that.
+    #[must_use]
+    pub fn next_expiry_ms(&self) -> Option<u64> {
+        self.clients
+            .values()
+            .filter(|held| !held.connected)
+            .map(|held| lease_end(held, self.config))
+            .min()
     }
 
     /// A client asks for its lease to be renewed.
@@ -291,9 +325,7 @@ impl<S: Store> Router<S> {
     /// plus the margin. Until then it may still serve with its old schema.
     #[must_use]
     pub fn lease_end_ms(&self, client: ClientId) -> Option<u64> {
-        let held = self.clients.get(&client)?;
-        let lease = u64::from(self.config.ttl_ms) + u64::from(self.config.margin_ms);
-        Some(held.last_renewal_ms + lease)
+        Some(lease_end(self.clients.get(&client)?, self.config))
     }
 
     /// Answers what a client sent. A message that only the router sends is refused.
@@ -311,6 +343,10 @@ impl<S: Store> Router<S> {
                 .map(|()| Some(Arc::clone(&self.current))),
             Message::Ack { version } => self.ack(client, *version, now_ms).map(|()| None),
             Message::LockConfirm { id } => self.lock_confirmed(client, MoveId(id.0)).map(|()| None),
+            Message::Released { id, held } => {
+                self.released(MoveId(id.0), *held);
+                Ok(None)
+            }
             Message::Schema { .. }
             | Message::Lock { .. }
             | Message::Unlock { .. }
@@ -403,13 +439,25 @@ impl<S: Store> Router<S> {
     }
 
     /// The `Lock` message for move `id`, asking clients to hold its area for at most
-    /// `timeout_ms`. It is one frame, the same for every client.
-    pub fn lock_frame(&self, id: MoveId, timeout_ms: u32) -> Result<Frame> {
+    /// `timeout_ms`. It is one frame, the same for every client. For a move that is
+    /// `Locked` it is also kept, for [`Router::held_locks`].
+    pub fn lock_frame(&mut self, id: MoveId, timeout_ms: u32) -> Result<Frame> {
         let record = self.moves.get(&id).ok_or(Error::UnknownMove(id))?;
-        frame_of(&Message::Lock {
+        let frame = frame_of(&Message::Lock {
             lock: record.lock,
             timeout_ms,
-        })
+        })?;
+        if record.step == MoveStep::Locked {
+            self.locks.insert(id, Arc::clone(&frame));
+        }
+        self.check_invariants();
+        Ok(frame)
+    }
+
+    /// The `Lock` message of every move that is locked now. A client that connects
+    /// gets these before the schema, so it holds the areas before it serves.
+    pub fn held_locks(&self) -> impl Iterator<Item = &Frame> {
+        self.locks.values()
     }
 
     /// The clients that have not yet confirmed the lock of move `id`.
@@ -425,6 +473,21 @@ impl<S: Store> Router<S> {
     #[must_use]
     pub fn confirmations(&self, id: MoveId) -> usize {
         self.confirmed.get(&id).map_or(0, HashSet::len)
+    }
+
+    /// A client says `held` writes had waited at the lock of move `id`. One for a
+    /// move the router does not know is dropped, since it is only a measurement.
+    pub fn released(&mut self, id: MoveId, held: u32) {
+        if self.moves.contains_key(&id) {
+            *self.held_writes.entry(id).or_default() += u64::from(held);
+        }
+    }
+
+    /// The writes that waited at the lock of move `id`, as far as the clients have
+    /// said. A client that goes before its unlock is not in it.
+    #[must_use]
+    pub fn held_writes(&self, id: MoveId) -> u64 {
+        self.held_writes.get(&id).copied().unwrap_or_default()
     }
 
     /// Writes the acks that wait in memory.
@@ -456,6 +519,9 @@ impl<S: Store> Router<S> {
         self.flush_acks()?;
         self.store.put_move(next, now_ms)?;
         self.moves.insert(id, next);
+        if step != MoveStep::Locked {
+            self.locks.remove(&id);
+        }
         if !step.is_active() {
             self.confirmed.remove(&id);
         }
@@ -487,6 +553,14 @@ impl<S: Store> Router<S> {
                 );
             }
         }
+        assert!(
+            self.locks.keys().all(|id| {
+                self.moves
+                    .get(id)
+                    .is_some_and(|held| held.step == MoveStep::Locked)
+            }),
+            "a lock frame is kept only for a locked move"
+        );
         if let Ok(stored) = self.store.latest_version() {
             assert_eq!(
                 stored,
@@ -517,6 +591,10 @@ impl<S: Store> Router<S> {
             }
         }
     }
+}
+
+fn lease_end(client: &Client, config: Config) -> u64 {
+    client.last_renewal_ms + u64::from(config.ttl_ms) + u64::from(config.margin_ms)
 }
 
 /// A move that had not sent its unlock when the router stopped is given up and
@@ -803,23 +881,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_client_that_disconnects_is_forgotten_and_is_no_longer_behind() {
+    fn a_client_that_disconnects_is_waited_for_until_its_lease_ends() {
         let mut router = router();
         router.hello(ClientId(1), Version(1), 0).unwrap();
         let schema = newer(&router);
         router.install(schema, 1).unwrap();
         assert_eq!(router.clients_behind().count(), 1, "client 1 is behind");
-        router.disconnect(ClientId(1));
+        router.disconnect(ClientId(1), 2);
+        assert_eq!(
+            router.clients_behind().count(),
+            1,
+            "its lease runs, so it may still use the old schema"
+        );
+        assert_eq!(router.next_expiry_ms(), Some(5_500), "ttl and margin");
+        router.expire(5_499);
+        assert_eq!(router.clients_behind().count(), 1, "one millisecond left");
+        router.expire(5_500);
         assert_eq!(
             router.clients_behind().count(),
             0,
-            "a client that is gone is waited for by no one"
+            "then it is waited for by no one"
         );
         assert_eq!(
             router.lease_end_ms(ClientId(1)),
             None,
             "and its lease is gone"
         );
+    }
+
+    #[test]
+    fn a_lock_is_held_for_late_clients_only_while_its_move_is_locked() {
+        let mut router = router();
+        let record = router
+            .begin_move(Area::Cell(Cell(2)), Reason::Split, 0)
+            .unwrap();
+        router.advance_move(record.id, MoveStep::Locked, 1).unwrap();
+        let frame = router.lock_frame(record.id, 700).unwrap();
+        assert!(router.held_locks().eq([&frame]), "kept while locked");
+
+        let schema = newer(&router);
+        router.unlock(record.id, schema, 2).unwrap();
+        assert_eq!(router.held_locks().count(), 0, "gone with the unlock");
     }
 
     #[test]

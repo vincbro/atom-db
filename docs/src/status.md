@@ -9,7 +9,7 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | Route hash | `atom-core` | Pinned by golden-value tests. |
 | Routing schema | `atom-core` | Immutable, validated, fuzzed against a model. |
 | Range lock types | `atom-core` | Cells, areas, `LockTable`. |
-| Wire protocol | `atom-core` | Seven messages, a decoder that never panics. |
+| Wire protocol | `atom-core` | Ten messages, a decoder that never panics. |
 | Local routing | `atom-client` | One atomic pointer, strictly-newer installs. |
 | The router as a library | `atom-router` | Schema, clients, move journal, audit log, two stores. |
 | Reference system and test data | `atom-api` | One database, or the database the routing schema names. |

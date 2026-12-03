@@ -9,7 +9,8 @@ mod fuzz;
 pub enum Policy {
     /// Stop serving: a lookup fails until the router has been heard from.
     Strict,
-    /// Keep serving from the schema held, however old the lease is.
+    /// Keep answering reads from the schema held, however old the lease is. A write
+    /// still needs a running lease.
     Soft,
 }
 

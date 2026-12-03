@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use atom_core::{DatabaseId, Lock, Message, RouteHash, Version};
+use atom_core::{DatabaseId, Lock, Message, RouteHash, Schema, Version};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -101,13 +101,12 @@ impl Client {
 
     async fn connect_push(address: &str, policy: Policy) -> Result<Self> {
         let mut link = Link::connect(address).await?;
-        let hello = Message::Hello {
-            version: Version(0),
-        };
         let sent = Instant::now();
-        let Message::Schema { ttl_ms, schema } = link.ask(&hello).await? else {
-            return Err(Error::Unexpected);
-        };
+        let Greeting {
+            ttl_ms,
+            schema,
+            locks,
+        } = link.greet().await?;
         let guard = Arc::new(Guard::new(schema.lock_bits()));
         let routing = Arc::new(Routing::new(schema));
         let (outbox, queued) = mpsc::unbounded_channel();
@@ -116,6 +115,10 @@ impl Client {
             version: routing.version(),
         })
         .await?;
+        // held before the client is returned, so no write can start ahead of them
+        for (lock, timeout_ms) in locks {
+            hold(lock, timeout_ms, &held);
+        }
         let task = tokio::spawn(listen(
             address.into(),
             link,
@@ -168,10 +171,13 @@ impl Client {
 
     /// Starts a write for a customer with this hash. It waits while a lock holds the
     /// hash's cell, counts itself in flight, and only then looks the database up, so
-    /// a write that waited lands on the owner the unlock named.
+    /// a write that waited lands on the owner the unlock named. A push client whose
+    /// lease has run out refuses, a soft one too.
     pub async fn write(&self, hash: RouteHash) -> Result<Write<'_>> {
-        self.ready().await?;
+        self.ready_to_write().await?;
         let ticket = self.guard.enter(hash).await;
+        // the lease may have run out while the write waited at a lock
+        self.check_lease()?;
         Ok(Write {
             database: self.routing.lookup(hash),
             _ticket: ticket,
@@ -182,6 +188,21 @@ impl Client {
     #[must_use]
     pub fn guard(&self) -> &Arc<Guard> {
         &self.guard
+    }
+
+    /// A write needs a running lease under either policy: the router stops waiting for
+    /// a client once its lease ends, so a move may be going on without it.
+    async fn ready_to_write(&self) -> Result<()> {
+        self.ready().await?;
+        self.check_lease()
+    }
+
+    fn check_lease(&self) -> Result<()> {
+        if self.is_leased() {
+            Ok(())
+        } else {
+            Err(Error::LeaseExpired)
+        }
     }
 
     /// What a pull client does before it answers, and a strict push client checks.
@@ -287,6 +308,15 @@ struct Link {
     write: Vec<u8>,
 }
 
+/// What the router answers a new client's `Hello` with.
+#[derive(Debug)]
+struct Greeting {
+    ttl_ms: u32,
+    schema: Schema,
+    /// The locks held when the client connected, each with its timeout.
+    locks: Vec<(Lock, u32)>,
+}
+
 impl Link {
     async fn connect(address: &str) -> Result<Self> {
         let stream = TcpStream::connect(address).await?;
@@ -313,6 +343,29 @@ impl Link {
             }
             if self.stream.read_buf(&mut self.read).await? == 0 {
                 return Err(Error::Closed);
+            }
+        }
+    }
+
+    /// Says `Hello` with no version and reads up to the schema, which the router
+    /// sends after the locks it holds.
+    async fn greet(&mut self) -> Result<Greeting> {
+        self.send(&Message::Hello {
+            version: Version(0),
+        })
+        .await?;
+        let mut locks = Vec::new();
+        loop {
+            match self.receive().await? {
+                Message::Lock { lock, timeout_ms } => locks.push((lock, timeout_ms)),
+                Message::Schema { ttl_ms, schema } => {
+                    return Ok(Greeting {
+                        ttl_ms,
+                        schema,
+                        locks,
+                    });
+                }
+                _ => return Err(Error::Unexpected),
             }
         }
     }
@@ -458,7 +511,10 @@ async fn take(
                 .install(schema)
                 .unwrap_or_else(|_| routing.version());
             // a lock this client does not hold is not an error: the ack is still due
-            drop(held.guard.release(id));
+            if held.guard.release(id).is_ok() {
+                let waited = held.guard.take_waited();
+                link.send(&Message::Released { id, held: waited }).await?;
+            }
             link.send(&Message::Ack { version }).await?;
         }
         _ => {}
@@ -470,6 +526,11 @@ async fn take(
 /// `LockConfirm` once no write is in flight in its area. The lock is let go after
 /// `timeout_ms` if no `Unlock` has done it.
 fn hold(lock: Lock, timeout_ms: u32, held: &Held) {
+    // sent again after a reconnect: it is held and timed already, only the answer is due
+    if held.guard.locks().contains(&lock) {
+        confirm_once_drained(lock, held);
+        return;
+    }
     // a lock that cannot be held is not confirmed, and the router's own timeout ends the move
     if held.guard.hold(lock).is_err() {
         return;
@@ -487,7 +548,20 @@ fn hold(lock: Lock, timeout_ms: u32, held: &Held) {
             () = &mut deadline => {}
         }
         // after an `Unlock` the lock is gone already, and this fails harmlessly
-        drop(guard.release(lock.id));
+        if guard.release(lock.id).is_ok() {
+            // no unlock came, so these waits belong to no move that will report them
+            guard.take_waited();
+        }
+    });
+}
+
+/// Says `LockConfirm` for a lock that is already held, once nothing is in flight in it.
+fn confirm_once_drained(lock: Lock, held: &Held) {
+    let guard = Arc::clone(&held.guard);
+    let outbox = held.outbox.clone();
+    tokio::spawn(async move {
+        guard.drained(&lock).await;
+        drop(outbox.send(Message::LockConfirm { id: lock.id }));
     });
 }
 

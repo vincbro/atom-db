@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc b6f246641af2f11fb89f08dbf774885d27a4ba808c6b70ede6908a1988f97c78 # shrinks to operations = [ConnectPull, Install, ConnectPush, ConnectPush, LookupAll]
+cc 8230c6d8626baf622e06f547edfa80e9172d6248ce0f9d7bce17c2394cd888c5 # shrinks to operations = [ConnectPush, Drop { index: 7194 }, Install]

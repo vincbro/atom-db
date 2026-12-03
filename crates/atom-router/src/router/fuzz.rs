@@ -58,6 +58,12 @@ enum Operation {
     Unlock {
         index: usize,
     },
+    LockFrame {
+        index: usize,
+    },
+    Expire {
+        after: u64,
+    },
     Restart,
 }
 
@@ -83,6 +89,8 @@ fn operation() -> impl Strategy<Value = Operation> {
         3 => (0..CELLS, 0..CELLS).prop_map(|(first, last)| Operation::BeginMove { first, last }),
         3 => (any::<usize>(), step()).prop_map(|(index, step)| Operation::Advance { index, step }),
         2 => any::<usize>().prop_map(|index| Operation::Unlock { index }),
+        2 => any::<usize>().prop_map(|index| Operation::LockFrame { index }),
+        2 => (0..2_000_u64).prop_map(|after| Operation::Expire { after }),
         1 => Just(Operation::Restart),
     ]
 }
@@ -100,6 +108,10 @@ fn area(first: u32, last: u32) -> Area {
 struct Model {
     version: u64,
     clients: HashMap<u64, u64>,
+    /// The disconnected clients, each with when its lease ends.
+    gone: HashMap<u64, u64>,
+    /// When each client's lease was last renewed.
+    renewed: HashMap<u64, u64>,
     moves: Vec<(MoveId, MoveStep, Area)>,
 }
 
@@ -156,6 +168,9 @@ impl Harness {
             Operation::Ack { client, version } => self.ack(client, version, now)?,
             Operation::Renew { client } => {
                 let result = self.router().renew(ClientId(client), now);
+                if result.is_ok() {
+                    self.model.renew(client, now);
+                }
                 prop_assert_eq!(
                     result.is_ok(),
                     self.model.clients.contains_key(&client),
@@ -163,9 +178,13 @@ impl Harness {
                 );
             }
             Operation::Check { version } => self.check(version)?,
-            Operation::Disconnect { client } => {
-                self.router().disconnect(ClientId(client));
-                self.model.clients.remove(&client);
+            Operation::Disconnect { client } => self.disconnect(client, now),
+            Operation::LockFrame { index } => self.lock_frame(index)?,
+            Operation::Expire { after } => {
+                self.clock += after;
+                let later = self.clock;
+                self.router().expire(later);
+                self.model.expire(later);
             }
             Operation::BeginMove { first, last } => self.begin_move(area(first, last), now)?,
             Operation::Advance { index, step } => self.advance(index, step, now)?,
@@ -191,6 +210,27 @@ impl Harness {
             "only a client that is behind gets a schema"
         );
         self.model.clients.insert(client, version);
+        self.model.renewed.insert(client, now);
+        self.model.gone.remove(&client);
+        Ok(())
+    }
+
+    fn disconnect(&mut self, client: u64, now: u64) {
+        self.router().disconnect(ClientId(client), now);
+        if self.model.clients.contains_key(&client) {
+            let lease = u64::from(CONFIG.ttl_ms + CONFIG.margin_ms);
+            let end = self.model.renewed[&client] + lease;
+            self.model.gone.insert(client, end);
+        }
+        self.model.expire(now);
+    }
+
+    fn lock_frame(&mut self, index: usize) -> Outcome {
+        if self.model.moves.is_empty() {
+            return Ok(());
+        }
+        let (id, ..) = self.model.moves[index % self.model.moves.len()];
+        self.router().lock_frame(id, 100).map_err(fail)?;
         Ok(())
     }
 
@@ -312,6 +352,7 @@ impl Harness {
             .map_err(fail)?;
         self.router = Some(Router::open(store, CONFIG, now).map_err(fail)?);
         self.model.clients.clear();
+        self.model.gone.clear();
         for (_, step, _) in &mut self.model.moves {
             if matches!(step, MoveStep::Copying | MoveStep::Locked) {
                 *step = MoveStep::Aborted;
@@ -363,6 +404,29 @@ impl Harness {
     }
 }
 
+impl Model {
+    /// A renewal moves the end of the lease, for a client that has gone too.
+    fn renew(&mut self, client: u64, now: u64) {
+        self.renewed.insert(client, now);
+        if let Some(end) = self.gone.get_mut(&client) {
+            *end = now + u64::from(CONFIG.ttl_ms + CONFIG.margin_ms);
+        }
+    }
+
+    fn expire(&mut self, now: u64) {
+        let ended: Vec<u64> = self
+            .gone
+            .iter()
+            .filter(|&(_, &end)| end <= now)
+            .map(|(&client, _)| client)
+            .collect();
+        for client in ended {
+            self.gone.remove(&client);
+            self.clients.remove(&client);
+        }
+    }
+}
+
 fn fail(error: impl Display) -> TestCaseError {
     TestCaseError::fail(format!("the router refused a call it should take: {error}"))
 }
@@ -373,7 +437,13 @@ proptest! {
         let router = Router::init(MemoryStore::new(), first_schema(), CONFIG, 0).expect("an empty store starts");
         let mut harness = Harness {
             router: Some(router),
-            model: Model { version: 1, clients: HashMap::new(), moves: Vec::new() },
+            model: Model {
+                version: 1,
+                clients: HashMap::new(),
+                gone: HashMap::new(),
+                renewed: HashMap::new(),
+                moves: Vec::new(),
+            },
             clock: 0,
         };
         for operation in &operations {

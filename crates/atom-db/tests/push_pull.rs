@@ -211,8 +211,14 @@ mod tests {
         registered(&server, 0).await;
 
         let sent = server.install(split(&server)).unwrap();
-        time::timeout(Duration::from_secs(5), server.wait_until_acked(sent))
+        assert!(
+            time::timeout(Duration::from_millis(100), server.wait_until_acked(sent))
+                .await
+                .is_err(),
+            "its lease still runs, so it is waited for"
+        );
+        time::timeout(Duration::from_secs(15), server.wait_until_acked(sent))
             .await
-            .expect("with nobody to wait for, it is done at once");
+            .expect("and once the lease has ended, no longer");
     }
 }

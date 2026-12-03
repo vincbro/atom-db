@@ -46,6 +46,6 @@ All three are built; only *single* has its first measurement so far. See [the cl
 
 ## Leases
 
-Every schema the router sends carries a **time to live** for that client. A client that has not heard from the router for that long must stop trusting its schema, either completely (strict) or for the ranges that are being moved (soft). The router counts a client as unable to use its old schema once `last renewal + lease + margin` has passed, and only then deletes data from the old place.
+Every schema the router sends carries a **time to live** for that client. A client that has not heard from the router for that long must stop trusting its schema, either completely (strict) or for writes, while still answering reads (soft). The router counts a client as unable to use its old schema once `last renewal + lease + margin` has passed, and only then deletes data from the old place.
 
 The router stores no leases: after a restart each client says `Hello` with the version it holds, and the leases start again. Leases are not built yet; the router keeps the time of each renewal and can compute the end of a lease (`Router::lease_end_ms`), but nothing acts on it.

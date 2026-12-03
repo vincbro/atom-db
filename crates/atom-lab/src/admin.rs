@@ -91,9 +91,11 @@ fn describe_report(report: &Report) -> String {
     ]
     .map(|(name, took)| format!("{name}_us={}", took.as_micros()));
     format!(
-        "copied={} corrected={} {}",
+        "copied={} corrected={} wrong_shard_writes={} held_writes={} {}",
         report.copied,
         report.corrected,
+        report.wrong_shard_writes,
+        report.held_writes,
         times.join(" ")
     )
 }
@@ -148,6 +150,8 @@ mod tests {
             moved: range,
             copied: 7,
             corrected: 2,
+            wrong_shard_writes: 3,
+            held_writes: 4,
             copy: Duration::from_micros(10),
             confirm: Duration::from_micros(20),
             compare: Duration::from_micros(30),
@@ -157,7 +161,7 @@ mod tests {
         };
         assert_eq!(
             describe_report(&report),
-            "copied=7 corrected=2 copy_us=10 confirm_us=20 compare_us=30 locked_us=40 acked_us=50 prune_us=60",
+            "copied=7 corrected=2 wrong_shard_writes=3 held_writes=4 copy_us=10 confirm_us=20 compare_us=30 locked_us=40 acked_us=50 prune_us=60",
             "every count and step, in a fixed order"
         );
     }

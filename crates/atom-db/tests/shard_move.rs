@@ -190,13 +190,22 @@ mod tests {
     }
 
     /// Memory data with faults a test switches on: a row that lands on the source while
-    /// the baseline is being copied, writes to one database that are silently dropped,
+    /// the baseline is being copied, writes that reach the source after the routing has
+    /// switched, writes to one database that are silently dropped,
     /// and deletes on one database that fail.
     struct Faulty {
         inner: MemoryData,
         late: Mutex<Option<Row>>,
+        stray: Mutex<Option<Stray>>,
         drop_writes_to: Option<DatabaseId>,
         fail_deletes_on: Option<DatabaseId>,
+    }
+
+    /// Rows a stale client writes to the source once `server` has switched the routing.
+    struct Stray {
+        server: Arc<Server<MemoryStore>>,
+        rows: Vec<Row>,
+        removed: Vec<Row>,
     }
 
     impl Faulty {
@@ -204,6 +213,7 @@ mod tests {
             Self {
                 inner: MemoryData::new(),
                 late: Mutex::new(None),
+                stray: Mutex::new(None),
                 drop_writes_to: None,
                 fail_deletes_on: None,
             }
@@ -254,8 +264,26 @@ mod tests {
             database: DatabaseId,
             range: Range,
         ) -> Result<Vec<Row>, io::Error> {
+            if database == SOURCE {
+                self.write_strays().await;
+            }
             let rows = self.inner.rows(database, range).await;
             Ok(rows.expect("memory data cannot fail"))
+        }
+
+        async fn write_strays(&self) {
+            let switched = |stray: &mut Stray| stray.server.version() > Version(1);
+            let taken = self.stray.lock().unwrap().take_if(switched);
+            let Some(stray) = taken else {
+                return;
+            };
+            for row in stray.rows {
+                self.inner.put(SOURCE, row);
+            }
+            self.inner
+                .delete(SOURCE, &stray.removed)
+                .await
+                .expect("memory data cannot fail");
         }
 
         async fn copy_rows(
@@ -375,6 +403,10 @@ mod tests {
             held, expected,
             "no row was lost and none appeared from nowhere"
         );
+        assert_eq!(
+            report.wrong_shard_writes, 0,
+            "no write reached the source after the comparison"
+        );
         assert!(
             report.copied > 0,
             "the baseline copy moved the rows that were there"
@@ -422,6 +454,39 @@ mod tests {
         assert_eq!(data.all(SOURCE).len(), 100, "the source kept every row");
     }
 
+    /// One write, started only when the lock is there to hold it.
+    async fn write_once_locked(client: Arc<Client>) {
+        let hash = RouteHash(u64::MAX);
+        while !client.guard().is_held(hash) {
+            time::sleep(Duration::from_millis(1)).await;
+        }
+        drop(client.write(hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_write_that_waits_at_the_lock_is_counted() {
+        let (server, address) = start().await;
+        let data = MemoryData::new();
+        let mode = Mode::Push {
+            policy: Policy::Strict,
+        };
+        let client = Arc::new(Client::connect(&address, mode).await.unwrap());
+        // keeps the lock from draining until the second write is waiting at it
+        let first = client.write(RouteHash(u64::MAX)).await.unwrap();
+        let late = Arc::clone(&client);
+        let second = tokio::spawn(write_once_locked(late));
+
+        let mover = Mover::new(&server, &data, SETTINGS);
+        let release = async {
+            time::sleep(Duration::from_millis(100)).await;
+            drop(first);
+        };
+        let (report, ()) = tokio::join!(mover.split(upper_half(), SOURCE, TARGET), release);
+        second.await.unwrap();
+
+        assert_eq!(report.unwrap().held_writes, 1, "one write waited");
+    }
+
     #[tokio::test]
     async fn a_row_written_during_the_copy_is_corrected_under_the_lock() {
         let (server, _) = start().await;
@@ -446,6 +511,36 @@ mod tests {
             in_upper_half(data.inner.all(SOURCE)).is_empty(),
             "the source gave up the range"
         );
+    }
+
+    #[tokio::test]
+    async fn writes_to_the_source_after_the_switch_are_counted_and_kept() {
+        let (server, _) = start().await;
+        let data = Faulty::with_rows(100);
+        let inserted = late_row();
+        let moving = in_upper_half(data.inner.all(SOURCE));
+        let (mut updated, removed) = (moving[0], moving[1]);
+        updated.digest += 1;
+        *data.stray.lock().unwrap() = Some(Stray {
+            server: Arc::clone(&server),
+            rows: vec![inserted, updated],
+            removed: vec![removed],
+        });
+
+        let report = Mover::new(&server, &data, SETTINGS)
+            .split(upper_half(), SOURCE, TARGET)
+            .await
+            .expect("the move completes");
+
+        assert_eq!(
+            report.wrong_shard_writes, 3,
+            "one insert, one update and one delete"
+        );
+        let mut left = in_upper_half(data.inner.all(SOURCE));
+        left.sort_by_key(|row| row.key);
+        let mut strays = vec![inserted, updated];
+        strays.sort_by_key(|row| row.key);
+        assert_eq!(left, strays, "the prune keeps only the stray writes");
     }
 
     #[tokio::test]
@@ -528,6 +623,30 @@ mod tests {
             data.inner.all(SOURCE).len(),
             100,
             "the data was not touched"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_comparison_that_outlasts_the_lock_aborts_the_move() {
+        let (server, _) = start().await;
+        let data = Faulty::with_rows(100);
+        let settings = Settings {
+            lock_timeout_ms: 0,
+            ..SETTINGS
+        };
+
+        let result = Mover::new(&server, &data, settings)
+            .split(upper_half(), SOURCE, TARGET)
+            .await;
+
+        assert!(
+            matches!(result, Err(MoveError::LockLapsed(_))),
+            "the clients may have let go, got {result:?}"
+        );
+        assert_eq!(
+            server.schema().version(),
+            Version(1),
+            "nothing was switched"
         );
     }
 

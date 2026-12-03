@@ -29,7 +29,7 @@ table.release(LockId(1))?;
 
 ## The handshake
 
-This is the designed protocol; the messages exist in the [wire protocol](../reference/wire-protocol.md) and the router journals each step, but the client side is not built yet.
+The messages are in the [wire protocol](../reference/wire-protocol.md) and the router journals each step. A client that connects or reconnects while a move is locked is sent the lock again. A client whose connection drops is still waited for until its lease ends.
 
 1. The router sends `Lock` with the area, the reason and a **timeout**.
 2. Each client holds new writes to the area and waits for its in-flight writes there to finish, then answers `LockConfirm`.

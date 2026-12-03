@@ -52,6 +52,8 @@ pub struct Guard {
     lock_bits: u8,
     cells: Box<[CellState]>,
     table: Mutex<LockTable>,
+    /// Writes that found their cell held, since the count was last taken.
+    waited: AtomicU32,
     changed: Notify,
 }
 
@@ -79,6 +81,7 @@ impl Guard {
             lock_bits,
             cells: (0..cells).map(|_| CellState::default()).collect(),
             table: Mutex::new(LockTable::new()),
+            waited: AtomicU32::new(0),
             changed: Notify::new(),
         }
     }
@@ -89,12 +92,17 @@ impl Guard {
     pub async fn enter(&self, hash: RouteHash) -> Ticket<'_> {
         let cell = index(Cell::of(hash, self.lock_bits));
         let state = &self.cells[cell];
+        let mut counted = false;
         loop {
             state.in_flight.fetch_add(1, Ordering::SeqCst);
             if !state.held.load(Ordering::SeqCst) {
                 return Ticket { guard: self, cell };
             }
             self.leave(cell);
+            if !counted {
+                counted = true;
+                self.waited.fetch_add(1, Ordering::Relaxed);
+            }
             let mut changed = pin!(self.changed.notified());
             changed.as_mut().enable();
             // the unlock may have come between the check above and the wait
@@ -145,6 +153,12 @@ impl Guard {
         drop(table);
         self.changed.notify_waiters();
         Ok(lock)
+    }
+
+    /// How many writes have had to wait at a lock since the last call, each counted
+    /// once. With two locks held at a time the count is for both.
+    pub fn take_waited(&self) -> u32 {
+        self.waited.swap(0, Ordering::Relaxed)
     }
 
     /// Whether any lock covers the cell of `hash`.

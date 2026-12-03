@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc b4384f08e2a83fdf18170d9c913040e3446141a526101edb3cd5c05c3fc1b367 # shrinks to operations = [AddDatabase, BeginMove { first: 0, last: 0 }, Advance { index: 0, step: Locked }, Restart]
+cc 398f672e9efba7b8beeb51495ac452e3db13a97124378974af5f53010d0243ec # shrinks to operations = [Hello { client: 3, version: 0 }, Expire { after: 257 }, Disconnect { client: 3 }, Renew { client: 3 }, Expire { after: 839 }]

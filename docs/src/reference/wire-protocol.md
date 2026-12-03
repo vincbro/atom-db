@@ -33,6 +33,7 @@ For example, a `Renew` is five bytes, `00 00 00 01 03`, and a `Hello` for versio
 | 7 | `Unlock` | router | `lock id` (u64), `ttl_ms` (u32), a [schema](#the-schema) |
 | 8 | `Check` | client | `version` (u64) |
 | 9 | `Current` | router | none |
+| 10 | `Released` | client | `lock id` (u64), `held` (u32) |
 
 - **`Hello`** is the first message of a **push** connection. The client says which version it holds, is registered to be pushed every later schema, and gets a `Schema` only if it is behind.
 - **`Check`** is the pull model's version check. The client says which version it holds and is **not registered for pushes**. The router answers with a `Schema` if the client is behind and `Current` if it is not, so a check is always answered.
@@ -43,6 +44,7 @@ For example, a `Renew` is five bytes, `00 00 00 01 03`, and a `Hello` for versio
 - **`Lock`** asks the client to hold writes to the cells `first` to `last` for at most `timeout_ms` milliseconds. `reason` is `0` for a move and `1` for a split.
 - **`LockConfirm`** says the client holds the lock and has no write in flight in its area.
 - **`Unlock`** releases lock `lock id` and carries the schema that replaces the old one. A client installs it only if it is strictly newer, but it **always releases that lock and always acks**, so a repeated or reordered `Unlock` is harmless and the move can still finish.
+- **`Released`** says the client let go of the lock at its unlock and how many writes had waited for it. It is sent ahead of the unlock's `Ack` and only feeds the move's report.
 
 ## The schema
 

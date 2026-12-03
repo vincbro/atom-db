@@ -201,9 +201,10 @@ mod tests {
     }
 
     async fn start() -> (Arc<Server<MemoryStore>>, String) {
+        // short, since the router waits out the lease of a client that was dropped
         let config = Config {
-            ttl_ms: 5_000,
-            margin_ms: 500,
+            ttl_ms: 1_000,
+            margin_ms: 100,
         };
         let router = Router::init(MemoryStore::new(), first_schema(), config, 0)
             .expect("an empty store starts");

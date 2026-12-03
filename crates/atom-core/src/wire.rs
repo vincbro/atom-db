@@ -35,6 +35,7 @@ const TAG_LOCK_CONFIRM: u8 = 6;
 const TAG_UNLOCK: u8 = 7;
 const TAG_CHECK: u8 = 8;
 const TAG_CURRENT: u8 = 9;
+const TAG_RELEASED: u8 = 10;
 
 const REASON_MOVE: u8 = 0;
 const REASON_SPLIT: u8 = 1;
@@ -75,6 +76,9 @@ pub enum Message {
     Check { version: Version },
     /// The answer to a `Check` from a client that is not behind.
     Current,
+    /// A client let go of lock `id` at its unlock, and `held` writes had waited
+    /// for it. Sent ahead of the unlock's `Ack`.
+    Released { id: LockId, held: u32 },
 }
 
 impl Message {
@@ -155,6 +159,11 @@ impl Message {
                 put_u64(out, version.0);
             }
             Self::Current => out.push(TAG_CURRENT),
+            Self::Released { id, held } => {
+                out.push(TAG_RELEASED);
+                put_u64(out, id.0);
+                put_u32(out, *held);
+            }
         }
         Ok(())
     }
@@ -189,6 +198,10 @@ impl Message {
                 version: Version(reader.read_u64()?),
             },
             TAG_CURRENT => Self::Current,
+            TAG_RELEASED => Self::Released {
+                id: LockId(reader.read_u64()?),
+                held: reader.read_u32()?,
+            },
             tag => return Err(Error::UnknownTag(tag)),
         };
         match reader.bytes.len() {
@@ -488,6 +501,10 @@ mod tests {
                 version: Version(4),
             },
             Message::Current,
+            Message::Released {
+                id: LockId(9),
+                held: 17,
+            },
         ]
     }
 

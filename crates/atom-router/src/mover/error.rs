@@ -23,6 +23,8 @@ pub enum Error {
     NotOwned(DatabaseId),
     #[error("move {0} was not confirmed by every client in time")]
     NotConfirmed(MoveId),
+    #[error("move {0} took longer than the lock timeout to compare, so it was aborted")]
+    LockLapsed(MoveId),
     #[error("move {0} still differs after the lock, so it was aborted")]
     StillDiffers(MoveId),
     #[error(

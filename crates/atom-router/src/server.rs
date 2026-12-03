@@ -20,6 +20,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::{Notify, mpsc},
+    time,
 };
 
 use crate::{
@@ -46,6 +47,16 @@ struct Shared<S: Store> {
     next_client: AtomicU64,
     acked: Notify,
     started: Instant,
+}
+
+/// What a wait on the clients still needs.
+enum Waiting {
+    Nothing,
+    Answer,
+    /// An answer, or the end of the lease of a client that has gone.
+    AnswerOrLease {
+        ends_ms: u64,
+    },
 }
 
 /// The router on a TCP socket.
@@ -163,13 +174,16 @@ impl<S: Store + Send + 'static> Server<S> {
     /// `id`, which is when none of them has a write in flight in its area.
     pub async fn wait_confirmed(&self, id: MoveId) -> Duration {
         let started = Instant::now();
-        loop {
-            let done = lock(&self.shared.router).unconfirmed(id).next().is_none();
-            if done {
-                return started.elapsed();
-            }
-            self.shared.acked.notified().await;
-        }
+        self.wait_until(|router| router.unconfirmed(id).next().is_none())
+            .await;
+        started.elapsed()
+    }
+
+    /// The writes that waited at the lock of move `id`. Complete for the clients that
+    /// have acked the unlock.
+    #[must_use]
+    pub fn held_writes(&self, id: MoveId) -> u64 {
+        lock(&self.shared.router).held_writes(id)
     }
 
     /// Ends the lock of move `id` by switching to `schema`, which every client
@@ -194,13 +208,39 @@ impl<S: Store + Send + 'static> Server<S> {
     /// Waits until every registered client has acked the current version, and says
     /// how long that took after `sent`.
     pub async fn wait_until_acked(&self, sent: Instant) -> Duration {
+        self.wait_until(|router| router.clients_behind().next().is_none())
+            .await;
+        sent.elapsed()
+    }
+
+    /// Waits until `done` holds, looking again when a client answers or goes, and when
+    /// the lease of one that has gone ends.
+    async fn wait_until(&self, done: impl Fn(&Router<S>) -> bool) {
         loop {
-            let done = lock(&self.shared.router).clients_behind().next().is_none();
-            if done {
-                return sent.elapsed();
+            let waiting = self.waiting_for(&done);
+            let answered = self.shared.acked.notified();
+            match waiting {
+                Waiting::Nothing => return,
+                Waiting::Answer => answered.await,
+                Waiting::AnswerOrLease { ends_ms } => {
+                    let left = ends_ms.saturating_sub(self.shared.now_ms());
+                    drop(time::timeout(Duration::from_millis(left), answered).await);
+                }
             }
-            self.shared.acked.notified().await;
         }
+    }
+
+    fn waiting_for(&self, done: impl Fn(&Router<S>) -> bool) -> Waiting {
+        let mut router = lock(&self.shared.router);
+        router.expire(self.shared.now_ms());
+        if done(&router) {
+            return Waiting::Nothing;
+        }
+        router
+            .next_expiry_ms()
+            .map_or(Waiting::Answer, |ends_ms| Waiting::AnswerOrLease {
+                ends_ms,
+            })
     }
 }
 
@@ -235,7 +275,7 @@ impl<S: Store> Shared<S> {
             let reply = router.hello(client, *version, now_ms)?;
             // registered while the router is held, so a schema installed next is pushed to it
             lock(&self.pushes).insert(client, push.clone());
-            return Ok(reply);
+            return Ok(after_locks(router, reply));
         }
         let reply = router.handle(client, message, now_ms)?;
         if matches!(message, Message::Ack { .. } | Message::LockConfirm { .. }) {
@@ -243,6 +283,15 @@ impl<S: Store> Shared<S> {
         }
         Ok(reply)
     }
+}
+
+/// The answer to a `Hello` with the locks held now ahead of it, as one run of frames.
+fn after_locks<S: Store>(router: &Router<S>, reply: Option<Frame>) -> Option<Frame> {
+    if router.held_locks().next().is_none() {
+        return reply;
+    }
+    let frames = router.held_locks().chain(&reply);
+    Some(frames.flat_map(|frame| frame.iter().copied()).collect())
 }
 
 /// Does nothing in a release build, and nothing past [`CHECK_LIMIT`] clients.
@@ -272,7 +321,8 @@ async fn connection<S: Store + Send + 'static>(
     let (push, mut pushed) = mpsc::unbounded_channel();
     let result = converse(&shared, client, &push, &mut pushed, &mut stream).await;
     lock(&shared.pushes).remove(&client);
-    lock(&shared.router).disconnect(client);
+    let now_ms = shared.now_ms();
+    lock(&shared.router).disconnect(client, now_ms);
     shared.acked.notify_one();
     result
 }

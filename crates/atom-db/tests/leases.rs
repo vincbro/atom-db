@@ -13,7 +13,9 @@ mod tests {
     };
 
     use atom_client::{Client, Mode, Policy, client::Error};
-    use atom_core::{Database, DatabaseId, Range, Route, RouteHash, Schema, Version};
+    use atom_core::{
+        Area, Database, DatabaseId, Range, Reason, Route, RouteHash, Schema, Selector, Version,
+    };
     use atom_router::{Config, MemoryStore, Router, Server};
     use tokio::{net::TcpSocket, runtime::Runtime, time};
 
@@ -48,6 +50,12 @@ mod tests {
     /// its connections close with it. `address` is where it listens, or any port.
     /// `version` is the version it starts at, which a restarted router can have moved on.
     fn router(address: &str, version: u64) -> (Runtime, String) {
+        let (runtime, address, _) = served(address, version);
+        (runtime, address)
+    }
+
+    /// A [`router`] and the server it runs, to start a move on.
+    fn served(address: &str, version: u64) -> (Runtime, String, Arc<Server<MemoryStore>>) {
         let runtime = Runtime::new().expect("a runtime starts");
         let router = Router::init(MemoryStore::new(), first_schema(), CONFIG, 0)
             .expect("an empty store starts");
@@ -67,6 +75,7 @@ mod tests {
         }
         let (bound, listening) = mpsc::channel();
         let address: SocketAddr = address.parse().expect("an address");
+        let serving = Arc::clone(&server);
         runtime.spawn(async move {
             // the address may still be in TIME_WAIT from the router that died
             let socket = TcpSocket::new_v4().expect("a socket");
@@ -76,10 +85,17 @@ mod tests {
             bound
                 .send(listener.local_addr().expect("a bound address").to_string())
                 .expect("the test is waiting");
-            server.serve(listener).await
+            serving.serve(listener).await
         });
         let address = listening.recv().expect("the router listens");
-        (runtime, address)
+        (runtime, address, server)
+    }
+
+    fn everything() -> Range {
+        Range {
+            first: RouteHash(0),
+            last: RouteHash(u64::MAX),
+        }
     }
 
     /// Waits until the client holds `version` and a lease.
@@ -152,7 +168,36 @@ mod tests {
             DatabaseId(0),
             "a soft client serves what it holds"
         );
+        assert!(
+            matches!(soft.write(PROBE).await, Err(Error::LeaseExpired)),
+            "but a write needs a lease"
+        );
         assert!(!soft.is_connected(), "and it is looking for the router");
+    }
+
+    #[tokio::test]
+    async fn a_write_whose_lease_runs_out_at_a_lock_is_refused() {
+        let (runtime, address, server) = served("127.0.0.1:0", 1);
+        let mode = Mode::Push {
+            policy: Policy::Soft,
+        };
+        let client = Arc::new(Client::connect(&address, mode).await.unwrap());
+        let area = Area::of(Selector::Range(everything()), 4).expect("the whole grid");
+        let record = server.begin_move(area, Reason::Move).unwrap();
+        // the lock outlasts the lease, so the write is still waiting when the lease ends
+        server.lock(record.id, 1_000).unwrap();
+        server.wait_confirmed(record.id).await;
+        let waiting = Arc::clone(&client);
+        let write = tokio::spawn(async move { waiting.write(PROBE).await.map(|_| ()) });
+        time::sleep(TTL / 3).await;
+        assert!(!write.is_finished(), "it waits at the lock");
+        kill(runtime);
+
+        let result = write.await.unwrap();
+        assert!(
+            matches!(result, Err(Error::LeaseExpired)),
+            "the lock lapsed, and so had the lease, got {result:?}"
+        );
     }
 
     #[tokio::test]
