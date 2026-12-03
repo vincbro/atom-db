@@ -44,6 +44,6 @@ Besides capacity and latency, I measure the processor and memory use of the cont
 
 == How the solutions are compared <sec-comparison-method>
 
-Push is compared with pull and with a single database on the same hardware, with the same load and test data, so absolute numbers can be set side by side (@ch-comparison). Five quantities are compared: capacity, latency, the router's resource use, the cost of the routing step and the behaviour when the router cannot be reached. For push, capacity is also measured with more databases. *Scaling efficiency* is the share of ideal, linear capacity that is preserved: with $Q_n$ as capacity at $n$ shards and $n_0$ as the starting point, $E = Q_n / ((n / n_0) dot Q_(n_0))$.
+Push is compared with pull and with a single database on the same hardware, with the same load and test data, so absolute numbers can be set side by side (@ch-comparison). Five quantities are compared: capacity, latency, the router's resource use, the cost of the routing step and the behaviour when the router cannot be reached.
 
 Neki @planetscale-neki-2026 and Citus @citus-docs are mentioned at the architecture level only, as examples of systems with a component in the request path. They are not measured.

@@ -75,24 +75,7 @@ A single database has no routing step. @tab-routing-step compares the two ways o
 
 == Scaling of the push model <sec-efficiency>
 
-@fig-efficiency shows how much of linear capacity the push model keeps when databases are added (see @sec-comparison-method).
-
-#figure(
-  {
-    let base = results.scaling.first()
-    bars(
-      results.scaling.slice(1).map(s => (
-        label: [#base.shards #sym.arrow.r #s.shards shards],
-        value: efficiency(s.shards, s.qps, base.shards, base.qps),
-        own: true,
-      )),
-      unit: [%],
-      digits: 1,
-      scale: 120,
-    )
-  },
-  caption: [Scaling efficiency of push: measured capacity as a share of linear scaling from one database.],
-) <fig-efficiency>
+All measurements use one database for ordinary requests. How capacity grows when databases are added was not measured, and neither was the load at which the router limits the pull model. The comparison therefore shows what each design costs on one database, and which of them puts the router in the path of every request. It does not show how far either one scales.
 
 == What each solution gives and costs
 
