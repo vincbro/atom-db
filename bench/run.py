@@ -13,6 +13,9 @@ changes outside results/ is refused unless --allow-dirty is given (and then meta
 them so the database sees the same number of connections. Give each N its own --results
 directory, since the paths below it only name the system and the rate.
 
+--shards N splits the rows over N databases by hash range, each database with the same
+limits and its own pool in the API. Give each N its own --results directory too.
+
 CPU in samples.csv is docker's percentage of one core: a container limited to 2 CPUs peaks at 200.
 
     bench/run.py single --rates 200,400,800 --runs 5
@@ -30,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra" / "docker-compose.yml"),
-           "--profile", "push", "--profile", "pull"]
+           "--profile", "push", "--profile", "pull", "--profile", "scale"]
 # What each system runs. Only these services are started, so the others never answer on port 3000.
 SERVICES = {
     "single": ["db", "api"],
@@ -41,6 +44,8 @@ API_SERVICES = ["api", "api-push", "api-pull", "router"]
 DATABASE_URL = "postgres://atom:atom@localhost:55432/atom"
 SEED_BINARY = ROOT / "target" / "dist" / "atom-api"
 API_PORT = 3000
+# the database containers in shard order, and the port each is published on
+SHARDS = (("db", 55432), ("db-b", 55433), ("db-c", 55434), ("db-d", 55435))
 # connections to the database from all API instances together
 POOL_CONNECTIONS = 32
 SAMPLE_FIELDS = ("t_s", "container", "cpu_percent", "mem_mb", "net_rx_mb", "net_tx_mb", "connections")
@@ -139,10 +144,13 @@ def wait_healthy(urls):
 
 def reset(args):
     """The same rows, fresh API processes with empty pools and caches. Returns their URLs."""
-    run([str(SEED_BINARY), "seed", "--database-url", DATABASE_URL, "--customers", str(args.customers)])
+    for index, (_, port) in enumerate(SHARDS[: args.shards]):
+        url = DATABASE_URL.replace("55432", str(port))
+        run([str(SEED_BINARY), "seed", "--database-url", url, "--customers", str(args.customers),
+             "--shard", f"{index}/{args.shards}"])
     services = SERVICES[args.system]
     # the router first, so the API finds it; the API retries until it does
-    restart = [service for service in services if service != "db"]
+    restart = [service for service in services if not service.startswith("db")]
     run(COMPOSE + ["restart", *restart])
     # a restart may hand out the ports of a range again, so ask after it
     urls = api_urls(args)
@@ -171,7 +179,7 @@ def measure(args, rate, directory):
     (directory / "k6.log").write_text(process.stdout + process.stderr)
     (directory / "meta.json").write_text(json.dumps({
         "system": args.system, "rate": rate, "warmup_s": args.warmup, "duration_s": args.duration,
-        "instances": args.instances, "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
+        "instances": args.instances, "shards": args.shards, "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
         "commit": run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).strip(), "dirty": dirty(),
         "k6": run(["k6", "version"]).strip(), "postgres": run(COMPOSE + ["exec", "-T", "db", "postgres", "-V"]).strip(),
     }, indent=2) + "\n")
@@ -185,6 +193,8 @@ def main():
     parser.add_argument("--rates", required=True, help="comma-separated requests per second, in order")
     parser.add_argument("--runs", type=int, default=5, help="runs per rate (runs_per_level)")
     parser.add_argument("--instances", type=int, default=1, help="API instances (push and pull only)")
+    parser.add_argument("--shards", type=int, default=1, choices=range(1, len(SHARDS) + 1),
+                        help="databases the rows are split over (push and pull only)")
     parser.add_argument("--warmup", type=int, default=30, help="seconds before the measured part")
     parser.add_argument("--duration", type=int, default=60, help="seconds of the measured part")
     parser.add_argument("--customers", type=int, default=100_000)
@@ -205,9 +215,19 @@ def main():
         os.environ["API_PORTS"] = f"{API_PORT}-{API_PORT + args.instances - 1}"
         os.environ["CONNECTIONS"] = str(max(POOL_CONNECTIONS // args.instances, 1))
         scale = ["--scale", f"{services[-1]}={args.instances}"]
+    if args.shards > 1 and args.system == "single":
+        sys.exit("--shards is for push and pull")
+    databases = [name for name, _ in SHARDS[: args.shards]]
+    # the router reads its databases on its first start only, so it is made anew
+    for letter, name in zip("bcd", ("db-b", "db-c", "db-d")):
+        url = f"{letter}=postgres://atom:atom@{name}:5432/atom"
+        os.environ[f"DATABASE_{letter.upper()}"] = url if name in databases else ""
     stray = [service for service in API_SERVICES if service not in services]
+    stray += [name for name, _ in SHARDS if name not in databases]
     run(COMPOSE + ["stop", *stray])
-    run(COMPOSE + ["up", "-d", "--build", *scale, *services])
+    run(COMPOSE + ["up", "-d", "--wait", *databases])
+    run(COMPOSE + ["up", "-d", "--build", "--force-recreate", "--no-deps", *scale,
+                   *[service for service in services if service != "db"]])
     wait_healthy(api_urls(args))
     for rate in (int(part) for part in args.rates.split(",")):
         for number in range(1, args.runs + 1):

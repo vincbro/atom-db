@@ -59,9 +59,9 @@ fn parse(args: &[String]) -> Result<Options> {
             "--ttl-ms" => options.config.ttl_ms = value.parse().map_err(|_| bad())?,
             "--margin-ms" => options.config.margin_ms = value.parse().map_err(|_| bad())?,
             "--admin" => options.admin = Some(value.parse().map_err(|_| bad())?),
+            // an empty value is no database, so a compose file can leave one unset
+            "--database" | "--spare" if value.is_empty() => {}
             "--database" => options.databases.push(database(value).ok_or_else(bad)?),
-            // an empty value is no spare, so a compose file can leave it unset
-            "--spare" if value.is_empty() => {}
             "--spare" => options.spares.push(database(value).ok_or_else(bad)?),
             _ => return Err(Error::Usage(format!("unknown flag {flag}"))),
         }

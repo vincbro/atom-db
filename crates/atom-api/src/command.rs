@@ -5,6 +5,7 @@ use std::{
 };
 
 use atom_client::Policy;
+use atom_core::Range;
 
 use crate::seed::Config;
 
@@ -12,7 +13,7 @@ mod error;
 pub use error::{Error, Result};
 
 /// What the binary prints after an error in its arguments.
-pub const USAGE: &str = "usage:\n  atom-api serve --database-url URL [--listen ADDR] [--connections N]\n  atom-api serve --routing push|pull --router ADDR [--lease strict|soft] [--listen ADDR] [--connections N] [--pull-connections N]\n  atom-api seed --database-url URL [--seed N] [--customers N] [--sessions-per-customer N]";
+pub const USAGE: &str = "usage:\n  atom-api serve --database-url URL [--listen ADDR] [--connections N]\n  atom-api serve --routing push|pull --router ADDR [--lease strict|soft] [--listen ADDR] [--connections N] [--pull-connections N]\n  atom-api seed --database-url URL [--seed N] [--customers N] [--sessions-per-customer N] [--shard I/N]";
 
 /// How many connections a pull client keeps to the router.
 const DEFAULT_PULL_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(16).expect("16 is not zero");
@@ -75,6 +76,7 @@ impl Command {
                 "--connections" => connections = positive(flag, value)?,
                 "--seed" => config.seed = number(flag, value)?,
                 "--customers" => config.customers = number(flag, value)?,
+                "--shard" => config.range = shard(flag, value)?,
                 "--sessions-per-customer" => config.sessions_per_customer = positive(flag, value)?,
                 _ => return Err(Error::UnknownFlag(flag.as_str().into())),
             }
@@ -123,6 +125,17 @@ fn number<T: FromStr>(flag: &str, value: &str) -> Result<T> {
 /// A count that must be at least 1: a pool of no connections is a mistake.
 fn positive(flag: &str, value: &str) -> Result<u32> {
     number::<NonZeroU32>(flag, value).map(NonZeroU32::get)
+}
+
+/// `I/N`: part `I`, from 0, of `N` equal parts of the hash space.
+fn shard(flag: &str, value: &str) -> Result<Range> {
+    value
+        .split_once('/')
+        .and_then(|(index, count)| Range::equal_part(index.parse().ok()?, count.parse().ok()?))
+        .ok_or_else(|| Error::InvalidValue {
+            flag: flag.into(),
+            value: value.into(),
+        })
 }
 
 fn lease_policy(flag: &str, value: &str) -> Result<Policy> {
@@ -218,6 +231,8 @@ mod tests {
             "serve --routing sideways --router x",
             "serve --routing single",
             "seed --database-url x --customers many",
+            "seed --database-url x --shard 2/2",
+            "seed --database-url x --shard half",
             "seed --database-url x --sessions-per-customer 0",
             "seed --database-url x --colour red",
             "drop --database-url x",

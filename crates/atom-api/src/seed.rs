@@ -9,7 +9,7 @@
 
 use std::fmt::Write as _;
 
-use atom_core::RouteKey;
+use atom_core::{Range, RouteKey};
 use sqlx::{PgPool, postgres::PgPoolCopyExt as _};
 
 use crate::{
@@ -39,6 +39,9 @@ pub struct Config {
     pub seed: u64,
     pub customers: u32,
     pub sessions_per_customer: u32,
+    /// Only the rows of customers whose hash is in here are written, for one shard of
+    /// several. They are the same rows, ids included, as in a seed of everything.
+    pub range: Range,
 }
 
 impl Default for Config {
@@ -47,6 +50,7 @@ impl Default for Config {
             seed: 1,
             customers: 100_000,
             sessions_per_customer: 30,
+            range: Range::ALL,
         }
     }
 }
@@ -140,6 +144,29 @@ impl Generator {
         (1..=self.config.customers).map(|customer| self.plan(customer))
     }
 
+    fn holds(&self, plan: Plan) -> bool {
+        let hash = CustomerId(i64::from(plan.customer)).route_hash();
+        self.config.range.contains(hash)
+    }
+
+    /// The plans of the customers whose rows are written.
+    fn held(&self) -> impl Iterator<Item = Plan> + '_ {
+        self.plans().filter(|&plan| self.holds(plan))
+    }
+
+    /// The sessions to write, numbered as in a seed of everything: every customer's
+    /// are counted, so an id does not depend on the range.
+    fn numbered_sessions(&self) -> impl Iterator<Item = String> + '_ {
+        self.plans()
+            .flat_map(|plan| {
+                let held = self.holds(plan);
+                self.session_lines(plan).map(move |line| (held, line))
+            })
+            .zip(1_u64..)
+            .filter(|((held, _), _)| *held)
+            .map(|((_, line), session)| line(session))
+    }
+
     fn customer_line(plan: Plan) -> String {
         let id = CustomerId(i64::from(plan.customer));
         format!(
@@ -204,31 +231,29 @@ pub async fn run(pool: &PgPool, config: Config) -> Result<Summary> {
     let customers = copy_rows(
         pool,
         "COPY customers (id, name, route_hash) FROM STDIN",
-        generator.plans().map(Generator::customer_line),
+        generator.held().map(Generator::customer_line),
     )
     .await?;
     let vehicles = copy_rows(
         pool,
         "COPY vehicles (id, customer_id, plate, route_hash) FROM STDIN",
         generator
-            .plans()
+            .held()
             .flat_map(|plan| generator.vehicle_lines(plan)),
     )
     .await?;
     let sessions = copy_rows(
         pool,
         "COPY parking_sessions (id, customer_id, vehicle_id, started_ms, ended_ms, route_hash) FROM STDIN",
-        generator
-            .plans()
-            .flat_map(|plan| generator.session_lines(plan))
-            .zip(1_u64..)
-            .map(|(line, session)| line(session)),
+        generator.numbered_sessions(),
     )
     .await?;
 
-    // the next session a client starts takes the id after the generated ones
+    // the next session a client starts takes the id after the generated ones, those of
+    // the other shards included
+    let generated: u64 = generator.plans().map(|plan| plan.sessions).sum();
     sqlx::query("SELECT setval('parking_session_ids', $1, false)")
-        .bind(sessions + 1)
+        .bind(generated.cast_signed() + 1)
         .execute(pool)
         .await?;
     sqlx::raw_sql("ANALYZE").execute(pool).await?;
@@ -271,6 +296,7 @@ mod tests {
         seed: 7,
         customers: 2_000,
         sessions_per_customer: 20,
+        range: Range::ALL,
     };
 
     fn lines(config: Config) -> Vec<String> {
@@ -334,5 +360,21 @@ mod tests {
                 "{customers} customers"
             );
         }
+    }
+
+    #[test]
+    fn the_shards_of_a_seed_are_the_whole_seed_split_by_hash() {
+        let sessions = |range| {
+            let generator = Generator::new(Config { range, ..SMALL });
+            generator.numbered_sessions().collect::<Vec<_>>()
+        };
+        let half = |index| Range::equal_part(index, 2).expect("a half");
+        let (low, high) = (sessions(half(0)), sessions(half(1)));
+        assert!(!low.is_empty() && !high.is_empty(), "both halves hold rows");
+        let mut joined: Vec<String> = low.into_iter().chain(high).collect();
+        let mut whole = sessions(Range::ALL);
+        joined.sort();
+        whole.sort();
+        assert_eq!(joined, whole, "the same rows and ids, each on one shard");
     }
 }

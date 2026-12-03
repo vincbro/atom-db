@@ -28,7 +28,7 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | Part | What it needs |
 | --- | --- |
 | Propagation and outage measurements | The runs. The code is built. |
-| Scaling over several databases | Seeding each database with only its own hash range, then the runs. |
+| Scaling over several databases | The runs. The harness is built. |
 | Convergence rounds before the lock | Not built (the plan's cut line). |
 | Moving a single customer | Not built. |
 | Locks for pull clients | Not built, so a move is not safe while pull clients write. |

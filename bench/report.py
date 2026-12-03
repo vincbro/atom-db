@@ -11,6 +11,8 @@ median above the knee never counts. Only the measured phase counts; the warm-up 
     bench/report.py single --load-rps 400      # also fill capacity and latency in results.yaml
     bench/report.py resources                  # the router's CPU and memory per instance count,
                                                # from results/resources, into results.yaml
+    bench/report.py scaling                    # push capacity per number of databases,
+                                               # from results/scaling, into results.yaml
 """
 
 import argparse
@@ -105,6 +107,48 @@ def router_resources(results):
     print(f"wrote {YAML.relative_to(ROOT)}")
 
 
+def capacity_of(levels):
+    """The highest rate that passes with every lower one passing too, or None."""
+    capacity = None
+    for rate, runs in levels.items():
+        if not passes(runs):
+            break
+        capacity = rate
+    return capacity
+
+
+def read_levels(directory):
+    """The runs under rate-<n>/run-<m>, by rate."""
+    levels = {}
+    for rate_dir in sorted(directory.glob("rate-*"), key=lambda p: int(p.name[5:])):
+        runs = [read_run(d) for d in sorted(rate_dir.glob("run-*")) if (d / "k6.json").exists()]
+        if runs:
+            levels[int(rate_dir.name[5:])] = runs
+    return levels
+
+
+def scaling(results):
+    """Fill scaling from results/scaling/shards-<n>/push."""
+    text = YAML.read_text()
+    found = 0
+    for directory in sorted((results / "scaling").glob("shards-*"), key=lambda p: int(p.name[7:])):
+        shards = int(directory.name[7:])
+        levels = read_levels(directory / "push")
+        capacity = capacity_of(levels)
+        highest = max(levels, default=None)
+        print(f"{shards} shards: capacity {capacity} of rates up to {highest}")
+        # a capacity at the highest rate tried is only a lower bound, so it is not written
+        if capacity is None or capacity == highest:
+            print("  not written: run rates until one fails")
+            continue
+        found += 1
+        text = set_value(text, "scaling", rf"(shards: {shards}, qps: )(?:null|\d+)", rf"\g<1>{capacity}")
+    if not found:
+        sys.exit(f"nothing to write from {results / 'scaling'}")
+    YAML.write_text(text)
+    print(f"wrote {YAML.relative_to(ROOT)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("system")
@@ -114,12 +158,11 @@ def main():
     if args.system == "resources":
         router_resources(args.results)
         return
+    if args.system == "scaling":
+        scaling(args.results)
+        return
 
-    levels = {}
-    for rate_dir in sorted((args.results / args.system).glob("rate-*"), key=lambda p: int(p.name[5:])):
-        runs = [read_run(d) for d in sorted(rate_dir.glob("run-*")) if (d / "k6.json").exists()]
-        if runs:
-            levels[int(rate_dir.name[5:])] = runs
+    levels = read_levels(args.results / args.system)
     if not levels:
         sys.exit(f"no runs under {args.results / args.system}")
 
@@ -128,11 +171,7 @@ def main():
         print(f"{rate:>6} {len(runs):>4} {median(runs, 'success'):>8.2%} {median(runs, 'p50'):>7.1f} "
               f"{median(runs, 'p95'):>7.1f} {median(runs, 'p99'):>7.1f} {median(runs, 'dropped'):>8.0f}  "
               f"{'yes' if passes(runs) else 'no'}")
-    capacity = None
-    for rate, runs in levels.items():
-        if not passes(runs):
-            break
-        capacity = rate
+    capacity = capacity_of(levels)
     print(f"\ncapacity: {capacity if capacity is not None else 'below the lowest rate tried'} requests/s")
     if args.load_rps is None:
         return

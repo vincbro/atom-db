@@ -26,6 +26,7 @@ mod tests {
         seed: 3,
         customers: 300,
         sessions_per_customer: 10,
+        range: Range::ALL,
     };
 
     async fn seeded() -> (PgPool, String) {

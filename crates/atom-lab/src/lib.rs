@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use atom_core::{Database, DatabaseId, Range, Route, RouteHash, Schema, Version};
+use atom_core::{Database, DatabaseId, Range, Route, Schema, Version};
 
 pub mod admin;
 mod error;
@@ -19,18 +19,12 @@ pub fn first_schema(databases: Vec<Database>, spares: Vec<Database>) -> Result<S
     if count == 0 {
         return Err(Error::Usage("at least one database is needed".into()));
     }
-    let step = u64::MAX / count;
     let routes: Box<[Route]> = (0..count)
-        .map(|index| Route {
-            range: Range {
-                first: RouteHash(index * step),
-                last: RouteHash(if index + 1 == count {
-                    u64::MAX
-                } else {
-                    (index + 1) * step - 1
-                }),
-            },
-            database: DatabaseId(usize::try_from(index).unwrap_or(usize::MAX)),
+        .filter_map(|index| {
+            Some(Route {
+                range: Range::equal_part(index, count)?,
+                database: DatabaseId(usize::try_from(index).unwrap_or(usize::MAX)),
+            })
         })
         .collect();
     let databases: Box<[Option<Database>]> = databases.into_iter().map(Some).collect();

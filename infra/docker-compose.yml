@@ -46,7 +46,7 @@ services:
   # start the router with SPARE=b=postgres://atom:atom@db-b:5432/atom, and start the move
   # with `just move FIRST LAST 0 1`.
   db-b:
-    profiles: ["move"]
+    profiles: ["move", "scale"]
     image: postgres:17.6
     environment:
       POSTGRES_USER: atom
@@ -54,6 +54,44 @@ services:
       POSTGRES_DB: atom
     ports:
       - "127.0.0.1:55433:5432"
+    cpus: 2
+    mem_limit: 2g
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200", "-c", "fsync=on"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atom -d atom"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # A further shard for the scaling runs (`bench/run.py push --shards N`).
+  db-c:
+    profiles: ["scale"]
+    image: postgres:17.6
+    environment:
+      POSTGRES_USER: atom
+      POSTGRES_PASSWORD: atom
+      POSTGRES_DB: atom
+    ports:
+      - "127.0.0.1:55434:5432"
+    cpus: 2
+    mem_limit: 2g
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200", "-c", "fsync=on"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atom -d atom"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # A further shard for the scaling runs (`bench/run.py push --shards N`).
+  db-d:
+    profiles: ["scale"]
+    image: postgres:17.6
+    environment:
+      POSTGRES_USER: atom
+      POSTGRES_PASSWORD: atom
+      POSTGRES_DB: atom
+    ports:
+      - "127.0.0.1:55435:5432"
     cpus: 2
     mem_limit: 2g
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=200", "-c", "fsync=on"]
@@ -76,7 +114,7 @@ services:
       context: ..
       dockerfile: infra/Dockerfile
     entrypoint: ["atom-router"]
-    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--ttl-ms", "${TTL_MS:-5000}", "--admin", "0.0.0.0:7100", "--spare", "${SPARE:-}", "--database", "a=postgres://atom:atom@db:5432/atom"]
+    command: ["--listen", "0.0.0.0:7000", "--store", "/data/router.db", "--ttl-ms", "${TTL_MS:-5000}", "--admin", "0.0.0.0:7100", "--spare", "${SPARE:-}", "--database", "a=postgres://atom:atom@db:5432/atom", "--database", "${DATABASE_B:-}", "--database", "${DATABASE_C:-}", "--database", "${DATABASE_D:-}"]
     depends_on:
       db:
         condition: service_healthy
