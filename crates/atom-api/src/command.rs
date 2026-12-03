@@ -74,7 +74,7 @@ impl Command {
                 "--listen" => listen = number(flag, value)?,
                 "--connections" => connections = positive(flag, value)?,
                 "--seed" => config.seed = number(flag, value)?,
-                "--customers" => config.customers = positive(flag, value)?,
+                "--customers" => config.customers = number(flag, value)?,
                 "--sessions-per-customer" => config.sessions_per_customer = positive(flag, value)?,
                 _ => return Err(Error::UnknownFlag(flag.as_str().into())),
             }
@@ -120,7 +120,7 @@ fn number<T: FromStr>(flag: &str, value: &str) -> Result<T> {
     })
 }
 
-/// A count that must be at least 1: a pool of no connections or a database of no customers is a mistake.
+/// A count that must be at least 1: a pool of no connections is a mistake.
 fn positive(flag: &str, value: &str) -> Result<u32> {
     number::<NonZeroU32>(flag, value).map(NonZeroU32::get)
 }
@@ -202,6 +202,11 @@ mod tests {
 
     #[test]
     fn bad_input_is_an_error_not_a_panic() {
+        let empty = Command::parse(&args("seed --database-url x --customers 0"));
+        assert!(
+            empty.is_ok(),
+            "no customers makes the tables of a move's target"
+        );
         for bad in [
             "",
             "serve",
@@ -213,7 +218,6 @@ mod tests {
             "serve --routing sideways --router x",
             "serve --routing single",
             "seed --database-url x --customers many",
-            "seed --database-url x --customers 0",
             "seed --database-url x --sessions-per-customer 0",
             "seed --database-url x --colour red",
             "drop --database-url x",
