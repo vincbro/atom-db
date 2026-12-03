@@ -80,7 +80,7 @@ In the push model the router handles only renewals and changes, so its load foll
     columns: (1fr, auto, auto, auto),
     align: (left, right, right, right),
     header: ([Instances], [p50 (ms)], [p95 (ms)], [Max (ms)]),
-    rows: results.propagation.map(r => ([#r.instances], num(r.p50), num(r.p95), num(r.max))),
+    rows: results.propagation.map(r => ([#r.instances], num(r.p50, digits: 2), num(r.p95, digits: 2), num(r.max, digits: 2))),
   ),
   caption: [Time until all instances have installed and acknowledged a new routing version (push).],
   kind: table,
@@ -96,12 +96,12 @@ A disconnected instance can write with its table until the lease expires, and th
   tbl(
     columns: (auto, auto, auto, auto),
     align: (right, right, right, right),
-    header: ([Lease (s)], [Renewals/s], [Longest wait before a move (s)], [Successful requests during outage, strict (%)]),
+    header: ([Lease (s)], [Renewals/s], [Longest wait of a move (s)], [Successful requests during outage, strict (%)]),
     rows: results.ttl.map(r => (
       [#r.seconds],
       num(ratio(if results.clients == none { none } else { 3 * results.clients }, r.seconds), digits: 1),
       num(r.wait_s, digits: 1),
-      num(r.outage_success),
+      num(r.outage_success, digits: 1),
     )),
   ),
   caption: [Lease length against renewal rate, waiting time and availability during an outage of #results.outage_seconds seconds. The renewal rate is for #num(results.clients) clients, each renewing three times per lease.],
@@ -110,13 +110,47 @@ A disconnected instance can write with its table until the lease expires, and th
 
 A shorter lease means more renewals per second for the router but a shorter wait before a move can start. A longer lease reverses the trade-off.
 
-#todo[Report the runs in which an instance was disconnected during a routing change: was any stale routing data used after the lease expired, and did any write end up on the wrong shard? This answers sub-question 4.]
+In a separate experiment one push instance was cut off from the router just before a move and went on reading and writing the range that moved. It ran in one process with the rows in memory, so it tests the protocol and not PostgreSQL. @tab-disconnect sums the runs over all three lease lengths.
+
+#figure(
+  tbl(
+    columns: (1fr, auto, auto),
+    align: (left, right, right),
+    header: ([Over all runs], [Strict], [Soft]),
+    rows: (
+      ("runs", "reads_after_switch", "stale_reads", "stale_writes", "lost_writes", "refused_writes")
+        .zip(([Runs], [Reads answered after the switch], [of them from the old database], [Writes to the old database after the switch], [Writes lost], [Writes refused]))
+        .map(((key, label)) => (label, num(results.disconnect.strict.at(key)), num(results.disconnect.soft.at(key))))
+    ),
+  ),
+  caption: [What an instance that was cut off did while a range moved.],
+  kind: table,
+) <tab-disconnect>
+
+#todo[State what the table shows: was stale routing data used after the lease expired, and did any write end up on the wrong shard? This answers sub-question 4.]
 
 == When the control service cannot be reached <sec-outage>
 
 During an outage of #results.outage_seconds seconds the solutions differ for a structural reason. The pull model checks the version on every request and therefore cannot serve any request while the router is down. The push model with strict TTL keeps serving until the leases run out and then loses availability (@tab-ttl). The push model with soft TTL keeps answering reads, but refuses writes once the lease has run out.
 
-#todo[Add the measured share of successful requests during the outage for pull, push with strict TTL and push with soft TTL, and how quickly the system recovers when the router returns. This is probably the most important practical difference between the models, so give it a figure. It answers sub-question 5.]
+@tab-outage shows the measured share of successful requests while the router was down, with a lease of 5 seconds, and the time to recover.
+
+#figure(
+  tbl(
+    columns: (1fr, auto, auto),
+    align: (left, right, right),
+    header: ([Solution], [Successful during outage (%)], [Recovery (s)]),
+    rows: (("pull", [Pull]), ("push-strict", [Push, strict TTL]), ("push-soft", [Push, soft TTL])).map(((key, label)) => (
+      label,
+      num(results.outage.at(key).success, digits: 1),
+      num(results.outage.at(key).recovery_s, digits: 1),
+    )),
+  ),
+  caption: [Availability while the router is down for #results.outage_seconds seconds.],
+  kind: table,
+) <tab-outage>
+
+#todo[Compare the three, and say what the difference means in practice. It answers sub-question 5.]
 
 == Shard move <sec-move-results>
 

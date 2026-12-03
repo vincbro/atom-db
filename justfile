@@ -191,6 +191,11 @@ load system rates *args: dist
 move first last source target:
     echo "split {{ first }} {{ last }} {{ source }} {{ target }}" | nc -w 600 127.0.0.1 7100
 
+# Propagation, or a client cut off during a move, into results/ and results.yaml:
+# just experiment propagation. Needs no docker.
+experiment name *args: dist
+    python3 -I bench/experiments.py {{ name }} {{ args }}
+
 # Move half the hash space under load and check every acknowledged write: just move-load
 # --runs 5. Needs docker and k6.
 move-load *args: dist

@@ -13,6 +13,8 @@ median above the knee never counts. Only the measured phase counts; the warm-up 
                                                # from results/resources, into results.yaml
     bench/report.py scaling                    # push capacity per number of databases,
                                                # from results/scaling, into results.yaml
+    bench/report.py outage                     # success and recovery while the router is
+                                               # down, from results/outage, into results.yaml
 """
 
 import argparse
@@ -149,6 +151,31 @@ def scaling(results):
     print(f"wrote {YAML.relative_to(ROOT)}")
 
 
+def outage(results):
+    """Fill the outage figures from results/outage/<variant>-ttl<ms>/run-<n>/result.json."""
+    runs = defaultdict(list)
+    for path in (results / "outage").glob("*/run-*/result.json"):
+        result = json.loads(path.read_text())
+        runs[(result["variant"], result["ttl_ms"] // 1000)].append(result)
+    if not runs:
+        sys.exit(f"no runs under {results / 'outage'}")
+    text = YAML.read_text()
+    for (variant, seconds), found in sorted(runs.items()):
+        share = 100 * statistics.median(run["success_during_outage"] for run in found)
+        recovered = [run["recovery_s"] for run in found if run["recovery_s"] is not None]
+        recovery = f"{statistics.median(recovered):.1f}" if recovered else "null"
+        print(f"{variant} ttl {seconds} s: {len(found)} runs, success {share:.1f} %, recovery {recovery} s")
+        if variant == "push-strict":
+            text = set_value(text, "ttl", rf"(seconds: {seconds},.*outage_success: )(?:null|[\d.]+)",
+                             rf"\g<1>{share:.1f}")
+        # the three variants are compared at one lease length
+        if seconds == 5:
+            text = set_value(text, "outage", rf"^  {variant}: \{{.*\}}",
+                             f"  {variant}: {{ success: {share:.1f}, recovery_s: {recovery} }}")
+    YAML.write_text(text)
+    print(f"wrote {YAML.relative_to(ROOT)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("system")
@@ -157,6 +184,9 @@ def main():
     args = parser.parse_args()
     if args.system == "resources":
         router_resources(args.results)
+        return
+    if args.system == "outage":
+        outage(args.results)
         return
     if args.system == "scaling":
         scaling(args.results)

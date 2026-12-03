@@ -13,6 +13,10 @@ name = "atom-router"
 path = "src/bin/router.rs"
 
 [[bin]]
+name = "atom-disconnect"
+path = "src/bin/disconnect.rs"
+
+[[bin]]
 name = "atom-propagation"
 path = "src/bin/propagation.rs"
 

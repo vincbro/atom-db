@@ -58,14 +58,28 @@ propagation:
   - { instances: 64, p50: null, p95: null, max: null }
 
 # --------------------------------------------------- Leases and router outage
-# Per lease length (seconds): longest wait before a move can start, and the share
+# Per lease length (seconds): longest a move waited for a cut-off client, and the share
 # of requests that succeed during a router outage with strict TTL (percent).
-clients: null # number of clients behind the renewal rate
+clients: 16 # a chosen number, the most instances measured; the rate is derived from it
 outage_seconds: 60
 ttl:
   - { seconds: 1, wait_s: null, outage_success: null }
   - { seconds: 5, wait_s: null, outage_success: null }
   - { seconds: 15, wait_s: null, outage_success: null }
+
+# Push strict, push soft and pull with a 5 s lease: success share (percent) while the
+# router is down, and seconds from its return until requests succeed again.
+outage:
+  pull: { success: null, recovery_s: null }
+  push-strict: { success: null, recovery_s: null }
+  push-soft: { success: null, recovery_s: null }
+
+# A push client cut off just before a move, summed over all lease lengths: reads it was
+# answered after the routing switched and how many of them from the old owner, writes it
+# made to the old owner after the switch, writes lost and writes it refused.
+disconnect:
+  strict: { runs: null, reads_after_switch: null, stale_reads: null, stale_writes: null, lost_writes: null, refused_writes: null }
+  soft: { runs: null, reads_after_switch: null, stale_reads: null, stale_writes: null, lost_writes: null, refused_writes: null }
 
 # --------------------------------------------------------------------- Shard move
 move:

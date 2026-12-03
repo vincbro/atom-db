@@ -51,6 +51,10 @@ A run **passes** a rate when at least 99 percent of the requests that should hav
 
 `just load push RATES --shards N --results results/scaling/shards-N` splits the rows over N databases (1 to 4) by hash range, each with the same limits, and measures push on them. `atom-api seed --shard I/N` writes one database's part: the same rows and ids as a full seed, only fewer. `just report scaling` fills the capacities, and skips one whose highest rate still passed. The databases and k6 share one computer, so check the CPU samples before blaming a flat curve on anything else.
 
+## Without a database
+
+`just experiment propagation` runs `atom-propagation` at 4, 16 and 64 clients, 300 times each. `just experiment disconnect` runs `atom-disconnect`: one push client is cut off and half the hash space is moved, for strict and soft TTL at leases of 1, 5 and 15 s, five times each. Both keep their raw lines under `results/` and fill `results.yaml`. `just report outage` fills the outage figures after the outage runs.
+
 ## Router outage runs
 
 `just outage <variant>` kills the router under a steady load and records how many requests still succeed. The variants are `pull`, `push-strict` and `push-soft`, and `--ttl-ms` sets the lease the router grants (default 5000). One run starts the system, runs k6 at `--rate` requests per second (default 500, well under capacity), stops the router container after `--before` seconds, starts it again `--outage` seconds later and keeps loading for `--after` seconds.
