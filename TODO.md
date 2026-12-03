@@ -66,7 +66,8 @@ Added on 2026-12-03. In this order, then everything is run once from the same fr
 - [x] **1. Fix the outage script.** `bench/outage.py` passes `args` to `wait_healthy`, which takes a list of URLs, so it crashes.
 - [x] **2. Build B.** Scaling is kept. The plan's even and uneven load over several databases needs it too.
 - [x] **3. The disconnect experiment and the YAML.** Cut one instance off during a move and count stale requests (sub-question 4). Save and fill the propagation and outage results. Measure `wait_s` and `clients`, or label them as derived.
-- [ ] **4. Freeze the code.**
+- Scaling and a capped-router comparison are skipped (2026-12-03): the single-database runs carry the comparison, and the essay says scaling is unmeasured.
+- [x] **4. Freeze the code.**
 - [ ] **5. Run everything in one session** on an idle machine: no other containers, on AC power. Includes capacity and latency again if there is a night for it (they are from `d13821a`, before the lease check on writes), otherwise cite both commits.
 
 - [x] **0. Foundations.** Everything else builds on these, and none of it needs a network.
