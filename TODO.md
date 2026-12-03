@@ -56,8 +56,18 @@ Re-planned on 2026-11-29: steps 4 and 5 took the days the table gave to steps 4 
 Added on 2026-12-02. These come before every unchecked step below, in this order.
 
 - [x] **A. Move safety counts.** Count the writes held at a lock, the requests sent to a database that does not own the key, and lost writes, and report them from a move (fills `held_writes_max`, `wrong_shard_writes`, `lost_writes`). Step 8 ticks a wrong-shard counter that a search by name did not find: check the code first.
-- [ ] **B. Seed several databases.** `atom-api seed` fills one database with every row. Let it fill each database with only the rows of its own hash range, so push can run on 2 and 4 databases (needed for `scaling`).
+- [x] **B. Seed several databases.** `atom-api seed` fills one database with every row. Let it fill each database with only the rows of its own hash range, so push can run on 2 and 4 databases (needed for `scaling`).
 - [ ] **C. `atdb` and `atom-db`.** Both are placeholders. `atdb register`, `split` and `status` against the router's admin address, as the README describes, and the `atom-db` facade as the front door. Publishing to crates.io stays out.
+
+### Before the last test runs
+
+Added on 2026-12-03. In this order, then everything is run once from the same frozen code.
+
+- [x] **1. Fix the outage script.** `bench/outage.py` passes `args` to `wait_healthy`, which takes a list of URLs, so it crashes.
+- [x] **2. Build B.** Scaling is kept. The plan's even and uneven load over several databases needs it too.
+- [ ] **3. The disconnect experiment and the YAML.** Cut one instance off during a move and count stale requests (sub-question 4). Save and fill the propagation and outage results. Measure `wait_s` and `clients`, or label them as derived.
+- [ ] **4. Freeze the code.**
+- [ ] **5. Run everything in one session** on an idle machine: no other containers, on AC power. Includes capacity and latency again if there is a night for it (they are from `d13821a`, before the lease check on writes), otherwise cite both commits.
 
 - [x] **0. Foundations.** Everything else builds on these, and none of it needs a network.
   - [x] Workspace dependencies, each added in the same change that first uses it (cargo-deny and machete fail on unused ones): `thiserror` and `criterion` are in. Later: `anyhow` (atom-cli), `tokio`, `sqlx`, `axum`, `serde`, `rusqlite` (with `bundled`, atom-router).
