@@ -16,7 +16,6 @@
       ([4], [Disconnected instances and stale routing data], [@sec-lease-results]),
       ([5], [Availability when the control service cannot be reached], [@sec-outage]),
       ([6], [Activating a new version during a shard move without lost writes], [@sec-move-results]),
-      ([7], [Scaling and routing cost against Neki], [@ch-comparison]),
     ),
   ),
   caption: [Where each sub-question is answered.],
@@ -37,7 +36,7 @@
 
 == Sources of error and limitations
 
-The conclusions apply to this prototype and this test environment only. The test environment is small and virtual, the network between the servers is probably faster than in a real deployment, the workload is constructed, and every level was run only a limited number of times. The comparison with Neki rests on figures published by the vendor and not on own runs (@sec-caveats).
+The conclusions apply to this prototype and this test environment only. The test environment is one computer running containers, so the components and the load generator compete for the same machine and the network between them is much faster than in a real deployment, the workload is constructed, and every level was run only a limited number of times.
 
 #todo[Add sources of error that appeared during the measurements, such as noise between runs, warm-up effects or limitations in k6.]
 
@@ -47,4 +46,4 @@ The conclusions apply to this prototype and this test environment only. The test
 - Replication of both data and the control service, so that the control service is not a single point of failure for changes.
 - A finer grid for write locks, if a lock turns out to hold back too much traffic.
 - Continuously maintained checksum trees for shorter write locks.
-- Own runs of Neki or Citus on the same hardware as Atom, so that the comparison can be made in absolute numbers.
+- Own runs of established sharding systems, such as Citus, on the same hardware as Atom.

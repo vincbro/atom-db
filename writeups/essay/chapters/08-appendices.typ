@@ -6,7 +6,9 @@
 
 The source code is in the repository `vincbro/atom-db`. Raw data, test scripts, program versions and configurations are kept under `results/` so that the experiments can be repeated.
 
-#todo[Fill in version numbers and commit ids when the work is finished.]
+Capacity and latency were measured at commit `d13821a`.
+
+#todo[Add the commit ids of the remaining measurements when they are run.]
 
 == Appendix B: Control-plane messages
 
@@ -25,6 +27,7 @@ The source code is in the repository `vincbro/atom-db`. Raw data, test scripts, 
       ([`Unlock(id, ttl, schema)`], [The router releases the lock and sends a new table.]),
       ([`Check(version)`], [A pull instance asks whether its version is current, without being registered for pushes.]),
       ([`Current`], [The router answers a check from an instance that is up to date.]),
+      ([`Released(id, held)`], [The instance has let go of the lock and reports how many writes waited for it.]),
     ),
   ),
   caption: [Messages between the router and an API instance.],
@@ -35,6 +38,22 @@ The messages match `atom_core::wire::Message`: length-prefixed frames, a one-byt
 
 == Appendix C: Test configuration
 
-Server resources, PostgreSQL version, k6 scripts and connection pool settings are given here once the tests have been run.
-
-#todo[Fill in from `environment` in `data/results.yaml` and from `infra/`.]
+#figure(
+  tbl(
+    columns: (auto, 1fr),
+    align: (left, left),
+    header: ([Part], [Configuration]),
+    rows: (
+      ([Computer], [Apple M1 Pro, 10 cores, 32 GB, macOS 27.2]),
+      ([Docker], [29.10.1, with 10 cores and 7.7 GB for all containers together]),
+      ([Database], [PostgreSQL 17.6, 2 cores, 2 GB, `shared_buffers=512MB`, `max_connections=200`, `fsync=on`]),
+      ([API instance], [2 cores, 1 GB, 32 database connections shared between the instances]),
+      ([Router], [2 cores, 1 GB, lease of 5 seconds]),
+      ([Pull instance], [16 connections to the router]),
+      ([Load generator], [k6 2.4.0, `bench/workload.js`, 15 percent writes, 30 s warm-up and 60 s measured]),
+      ([Test data], [100,000 customers, about 3 million parking sessions, fixed seed]),
+    ),
+  ),
+  caption: [Test configuration. The files are `infra/docker-compose.yml` and `bench/`.],
+  kind: table,
+) <tab-configuration>

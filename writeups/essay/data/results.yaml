@@ -8,8 +8,9 @@
 
 # ------------------------------------------------------------------ Test environment
 environment:
-  vm_cores: null # per server
-  vm_memory_gb: null # per server
+  vm_cores: 2 # CPU limit of each container
+  vm_memory_gb: 2 # memory limit of a database container
+  app_memory_gb: 1 # memory limit of an API or router container
   postgres_version: "17.6"
   k6_version: "2.4.0"
   runs_per_level: 5 # from the method; change if it changes
@@ -38,7 +39,7 @@ scaling:
 
 # Cost of the routing step itself, measured in isolation (microbenchmark).
 routing:
-  local_lookup_ns: null # one local lookup in the client, median
+  local_lookup_ns: 11.2 # one local lookup in the client, median
   pull_check_ms: 0.027 # one version check against the router, median
 
 # ------------------------------------------------------------ Router resource use

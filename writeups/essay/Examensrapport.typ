@@ -6,9 +6,8 @@
 //   Examensrapport.typ   this file: metadata and the order of the chapters
 //   mall.typ             layout (title page, headers, headings, figures)
 //   lib.typ              helpers: num(), todo[], tbl(), bars(), callout[]
-//   data.typ             loads the two data files below
+//   data.typ             loads the data file below
 //   data/results.yaml    Atom measurements. `null` = not measured yet.
-//   data/baseline.yaml   PlanetScale Neki's published numbers (the baseline)
 //   refs.yml             bibliography, cited with @key
 //   chapters/            one file per chapter: add, remove or reorder freely
 //
@@ -29,7 +28,7 @@
 
 #show: rapport.with(
   title: "Sharding PostgreSQL with Local Routing",
-  subtitle: [The Atom prototype and a comparison with PlanetScale's Neki],
+  subtitle: [Push-based routing in the Atom prototype, compared with pull and a single database],
   short-title: "Sharding PostgreSQL with Local Routing",
   author: "Vincent Brodin",
   programme: none, // fill in: programme and cohort

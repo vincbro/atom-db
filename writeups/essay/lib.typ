@@ -10,7 +10,7 @@
 
 #let accent = rgb("#518ca9")
 #let accent-dark = rgb("#2f6179")
-#let reference-colour = luma(165) // published numbers from other systems
+#let reference-colour = luma(165) // what push is compared against
 #let warn = rgb("#b42318")
 #let amber = rgb("#b7791f")
 
@@ -133,8 +133,7 @@
 
 // Horizontal bars, one per row. A row is a dictionary:
 //   (label: [..], value: number or none, own: true/false)
-// `own: true` draws in the accent colour (Atom), otherwise grey (published
-// numbers). A `none` value draws a dashed empty track marked "not measured".
+// `own: true` draws in the accent colour, otherwise grey. A `none` value draws a dashed empty track marked "not measured".
 #let bars(rows, unit: none, digits: 0, scale: none) = {
   let known = rows.map(r => r.value).filter(v => v != none)
   let top = if scale != none { scale } else if known.len() > 0 { calc.max(..known) } else { 1 }
