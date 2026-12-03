@@ -56,8 +56,9 @@ def run(command, **kwargs):
 
 
 def dirty():
-    """True when anything but the raw results differs from HEAD."""
-    return bool(run(["git", "-C", str(ROOT), "status", "--porcelain", "--", ".", ":!results"]).strip())
+    """True when anything differs from HEAD but the raw results and the writeups, which the
+    runs fill in and which no measured code reads."""
+    return bool(run(["git", "-C", str(ROOT), "status", "--porcelain", "--", ".", ":!results", ":!writeups"]).strip())
 
 
 def megabytes(text):

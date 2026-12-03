@@ -67,7 +67,7 @@ def reduce(points_path, stopped, started):
     down = (stopped - first).total_seconds()
     up = (started - first).total_seconds()
     # every whole second while it is down: the lease serves in the first ones, which count
-    outage = [share for second, share in shares.items() if down <= second < up]
+    outage = [share for second, share in shares.items() if down <= second and second + 1 <= up]
     after = [second for second, share in shares.items() if second >= up and share >= RECOVERED]
     return {
         "router_down_at_s": round(down, 1),
@@ -118,8 +118,9 @@ def main():
             harness.run(harness.COMPOSE + ["stop", "router"])
             events["stopped"] = now()
             time.sleep(args.outage)
-            harness.run(harness.COMPOSE + ["start", "router"])
+            # noted first: the router already serves before the command returns
             events["started"] = now()
+            harness.run(harness.COMPOSE + ["start", "router"])
 
         thread = threading.Thread(target=cut)
         thread.start()

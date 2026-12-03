@@ -47,6 +47,10 @@ A run **passes** a rate when at least 99 percent of the requests that should hav
 
 `just report` writes the capacity, the latency at a chosen load, and the tool versions into `writeups/essay/data/results.yaml`, which is where the essay reads its numbers from.
 
+## Everything at once
+
+`just overnight` runs all of the above and the move runs in one session and fills `results.yaml`. It wants a committed tree, mains power and no other project's containers, keeps the machine awake, moves earlier raw results to `results/previous/`, and logs to `results/overnight.log`. A failed step is listed at the end and does not stop the rest. `just overnight --rehearse` runs every step once and short, into `target/rehearsal/`, without touching the real results. `--only STEP...` reruns some steps.
+
 ## Several databases
 
 `just load push RATES --shards N --results results/scaling/shards-N` splits the rows over N databases (1 to 4) by hash range, each with the same limits, and measures push on them. `atom-api seed --shard I/N` writes one database's part: the same rows and ids as a full seed, only fewer. `just report scaling` fills the capacities, and skips one whose highest rate still passed. The databases and k6 share one computer, so check the CPU samples before blaming a flat curve on anything else.

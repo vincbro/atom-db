@@ -15,10 +15,12 @@ median above the knee never counts. Only the measured phase counts; the warm-up 
                                                # from results/scaling, into results.yaml
     bench/report.py outage                     # success and recovery while the router is
                                                # down, from results/outage, into results.yaml
+    bench/report.py move                       # the move figures, from results/move
 """
 
 import argparse
 import json
+import os
 import re
 import statistics
 import sys
@@ -26,7 +28,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-YAML = ROOT / "writeups" / "essay" / "data" / "results.yaml"
+# a rehearsal points this at a copy
+YAML = Path(os.environ.get("ATOM_RESULTS_YAML") or ROOT / "writeups" / "essay" / "data" / "results.yaml")
 MIN_SUCCESS = 0.99
 MAX_P95_MS = 250.0
 
@@ -106,7 +109,7 @@ def router_resources(results):
     if not found:
         sys.exit(f"no runs under {results / 'resources'}")
     YAML.write_text(text)
-    print(f"wrote {YAML.relative_to(ROOT)}")
+    print(f"wrote {YAML}")
 
 
 def capacity_of(levels):
@@ -117,6 +120,18 @@ def capacity_of(levels):
             break
         capacity = rate
     return capacity
+
+
+def cpu_at_capacity(text, system, runs):
+    """Fill the mean CPU of each component at the capacity level, where results.yaml asks for it."""
+    if not re.search(r"^cpu_at_capacity:", text, re.M):
+        return text
+    api = "atom-api-1" if system == "single" else f"atom-api-{system}-1"
+    containers = {"api": api, "db": "atom-db-1", "router": None if system == "single" else "atom-router-1"}
+    figures = ", ".join(
+        f"{part}: " + (f"{statistics.median(run['resources'][name]['cpu'] for run in runs):.0f}" if name else "null")
+        for part, name in containers.items())
+    return set_value(text, "cpu_at_capacity", rf"^  {system}: \{{.*\}}", f"  {system}: {{ {figures} }}")
 
 
 def read_levels(directory):
@@ -146,9 +161,10 @@ def scaling(results):
         found += 1
         text = set_value(text, "scaling", rf"(shards: {shards}, qps: )(?:null|\d+)", rf"\g<1>{capacity}")
     if not found:
-        sys.exit(f"nothing to write from {results / 'scaling'}")
+        print(f"nothing to write from {results / 'scaling'}")
+        return
     YAML.write_text(text)
-    print(f"wrote {YAML.relative_to(ROOT)}")
+    print(f"wrote {YAML}")
 
 
 def outage(results):
@@ -173,7 +189,46 @@ def outage(results):
             text = set_value(text, "outage", rf"^  {variant}: \{{.*\}}",
                              f"  {variant}: {{ success: {share:.1f}, recovery_s: {recovery} }}")
     YAML.write_text(text)
-    print(f"wrote {YAML.relative_to(ROOT)}")
+    print(f"wrote {YAML}")
+
+
+def move(results):
+    """Fill the move figures from results/move/run-<n>/result.json."""
+    runs = [json.loads(path.read_text()) for path in sorted((results / "move").glob("run-*/result.json"))]
+    if not runs:
+        sys.exit(f"no runs under {results / 'move'}")
+
+    def middle(name):
+        return statistics.median(run[name] for run in runs)
+
+    def summed(name):
+        return sum(run[name] for run in runs)
+
+    total = statistics.median(sum(run[step] for step in ("copy_us", "locked_us", "acked_us", "prune_us")) for run in runs)
+    figures = {
+        "rows": f"{middle('copied'):.0f}",
+        "runs": f"{len(runs)}",
+        "rate_rps": f"{runs[0]['rate']}",
+        "lost_writes": f"{summed('lost_writes')}",
+        "acknowledged_writes": f"{summed('acknowledged_writes')}",
+        "wrong_shard_writes": f"{summed('wrong_shard_writes')}",
+        "held_writes_max": f"{max(run['held_writes'] for run in runs)}",
+        "lock_ms_p50": f"{middle('locked_us') / 1000:.0f}",
+        "lock_ms_max": f"{max(run['locked_us'] for run in runs) / 1000:.0f}",
+        "corrected_rows": f"{middle('corrected'):.0f}",
+        "step_copy_s": f"{middle('copy_us') / 1e6:.1f}",
+        "step_confirm_ms": f"{middle('confirm_us') / 1000:.3f}",
+        "step_compare_s": f"{middle('compare_us') / 1e6:.1f}",
+        "step_unlock_ms": f"{middle('acked_us') / 1000:.3f}",
+        "step_prune_s": f"{middle('prune_us') / 1e6:.1f}",
+        "total_s": f"{total / 1e6:.1f}",
+    }
+    text = YAML.read_text()
+    for name, value in figures.items():
+        text = set_value(text, "move", rf"^  {name}: [\w.]+", f"  {name}: {value}")
+    YAML.write_text(text)
+    print(f"{len(runs)} moves: " + ", ".join(f"{name} {value}" for name, value in figures.items()))
+    print(f"wrote {YAML}")
 
 
 def main():
@@ -184,6 +239,9 @@ def main():
     args = parser.parse_args()
     if args.system == "resources":
         router_resources(args.results)
+        return
+    if args.system == "move":
+        move(args.results)
         return
     if args.system == "outage":
         outage(args.results)
@@ -213,6 +271,7 @@ def main():
     text = YAML.read_text()
     if capacity is not None:
         text = set_value(text, "capacity", rf"^  {args.system}: (?:null|\d+)", f"  {args.system}: {capacity}")
+        text = cpu_at_capacity(text, args.system, levels[capacity])
     text = set_value(text, "latency", r"^  load_rps: .*", f"  load_rps: {args.load_rps}")
     text = set_value(
         text, "latency", rf"^  {args.system}: \{{.*\}}",
@@ -221,7 +280,7 @@ def main():
     text = set_value(text, "environment", r"^  postgres_version: .*", f"  postgres_version: \"{re.search(r'PostgreSQL\) (\d+(?:\.\d+)*)', meta['postgres']).group(1)}\"")
     text = set_value(text, "environment", r"^  k6_version: .*", f"  k6_version: \"{meta['k6'].split()[1].lstrip('v')}\"")
     YAML.write_text(text)
-    print(f"wrote {YAML.relative_to(ROOT)}")
+    print(f"wrote {YAML}")
 
 
 if __name__ == "__main__":

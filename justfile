@@ -21,6 +21,11 @@ essay:
     @mkdir -p writeups/essay/output/pdf
     typst compile --root writeups writeups/essay/Examensrapport.typ writeups/essay/output/pdf/Examensrapport.pdf
 
+# Build the presentation PDF (writeups/slides/output/pdf)
+slides:
+    @mkdir -p writeups/slides/output/pdf
+    typst compile --root writeups writeups/slides/slides.typ writeups/slides/output/pdf/Presentation.pdf
+
 # Build the workspace
 build:
     cargo build --workspace
@@ -195,6 +200,11 @@ move first last source target:
 # just experiment propagation. Needs no docker.
 experiment name *args: dist
     python3 -I bench/experiments.py {{ name }} {{ args }}
+
+# Every experiment of the essay in one go, on an idle machine plugged in: just overnight.
+# Try it first with just overnight --rehearse (about 15 minutes).
+overnight *args:
+    python3 -I bench/overnight.py {{ args }}
 
 # Move half the hash space under load and check every acknowledged write: just move-load
 # --runs 5. Needs docker and k6.
