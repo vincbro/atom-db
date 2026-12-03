@@ -69,19 +69,21 @@ ttl:
 
 # --------------------------------------------------------------------- Shard move
 move:
-  rows: null
-  runs: null
-  lost_writes: null # across all runs
-  wrong_shard_writes: null # across all runs
-  held_writes_max: null # most writes waiting at the lock in one run
-  lock_ms_p50: null
-  lock_ms_max: null
-  # Time per step, in seconds unless the field name says ms.
-  step_copy_s: null
-  step_converge_s: null
-  rounds_rows: [null, null, null] # rows re-copied in each convergence round
-  step_lock_ms: null
-  step_final_ms: null
-  step_unlock_ms: null
-  step_prune_s: null
-  total_s: null
+  rows: 1811406 # copied in the baseline, median
+  runs: 5
+  rate_rps: 500 # load during the move, one API instance
+  lost_writes: 0 # across all runs, of the acknowledged writes
+  acknowledged_writes: 35696 # across all runs
+  wrong_shard_writes: 0 # across all runs
+  held_writes_max: 163 # most writes waiting at the lock in one run
+  lock_ms_p50: 3999
+  lock_ms_max: 4045
+  corrected_rows: 944 # rows the comparison under the lock re-copied, median
+  # Time per step, medians, in seconds unless the field name says ms. The compare
+  # step is inside the lock, and so is the confirmation.
+  step_copy_s: 23.6
+  step_confirm_ms: 0.083
+  step_compare_s: 4.0
+  step_unlock_ms: 0.466
+  step_prune_s: 16.6
+  total_s: 43.9

@@ -1,0 +1,20 @@
+{
+  "copied": 1811427,
+  "corrected": 926,
+  "wrong_shard_writes": 0,
+  "held_writes": 163,
+  "copy_us": 23070422,
+  "confirm_us": 83,
+  "compare_us": 4041705,
+  "locked_us": 4045335,
+  "acked_us": 440,
+  "prune_us": 16796163,
+  "rate": 500,
+  "moved_while_loaded": true,
+  "acknowledged_writes": 7204,
+  "lost_writes": 0,
+  "left_on_source": 0,
+  "failed_requests": 0,
+  "commit": "ad86c10acbd1210ed7ef55b8b97ae193da411d58",
+  "dirty": false
+}
