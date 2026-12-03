@@ -49,7 +49,7 @@ A run **passes** a rate when at least 99 percent of the requests that should hav
 
 ## Everything at once
 
-`just overnight` runs all of the above and the move runs in one session and fills `results.yaml`. It wants a committed tree, mains power and no other project's containers, keeps the machine awake, moves earlier raw results to `results/previous/`, and logs to `results/overnight.log`. A failed step is listed at the end and does not stop the rest. `just overnight --rehearse` runs every step once and short, into `target/rehearsal/`, without touching the real results. `--only STEP...` reruns some steps.
+`just overnight` runs all of the above except the several-database runs (`--only scaling`), and the move runs, in one session and fills `results.yaml`. It wants a committed tree, mains power and no other project's containers, keeps the machine awake, moves earlier raw results to `results/previous/`, and logs to `results/overnight.log`. A failed step is listed at the end and does not stop the rest. `just overnight --rehearse` runs every step once and short, into `target/rehearsal/`, without touching the real results. `--only STEP...` reruns some steps.
 
 ## Several databases
 

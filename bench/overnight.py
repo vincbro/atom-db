@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every experiment of the essay in one session, on an idle machine, and fill results.yaml.
 
-    bench/overnight.py                 # everything, roughly 8 to 10 hours
+    bench/overnight.py                 # everything but scaling, roughly 6 hours
     bench/overnight.py --rehearse      # every step once and short, about 15 minutes
     bench/overnight.py --only move outage
 
@@ -26,6 +26,8 @@ import run as harness  # noqa: E402
 
 BENCH = harness.ROOT / "bench"
 STEPS = ("experiments", "capacity", "resources", "scaling", "outage", "move")
+# scaling is left out of a session unless asked for with --only
+SESSION = tuple(step for step in STEPS if step != "scaling")
 RATES = (4000, 7000, 8000, 9000, 10000, 11000, 12000, 13000)
 # push on more databases is run until a rate fails, so this goes further up
 SCALING_RATES = RATES + (14000, 16000, 18000, 20000, 24000)
@@ -176,7 +178,7 @@ def main():
     with open(args.results / "overnight.log", "a") as log:
         session.log = log
         subprocess.run(["just", "dist"], cwd=harness.ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
-        for step in args.only or STEPS:
+        for step in args.only or SESSION:
             session.say(f"== {step}")
             try:
                 getattr(session, step)()
