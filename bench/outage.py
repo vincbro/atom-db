@@ -66,7 +66,8 @@ def reduce(points_path, stopped, started):
     shares = {second: good[second] / total[second] for second in sorted(total)}
     down = (stopped - first).total_seconds()
     up = (started - first).total_seconds()
-    outage = [share for second, share in shares.items() if down + 1 <= second < up]
+    # every whole second while it is down: the lease serves in the first ones, which count
+    outage = [share for second, share in shares.items() if down <= second < up]
     after = [second for second, share in shares.items() if second >= up and share >= RECOVERED]
     return {
         "router_down_at_s": round(down, 1),
@@ -105,11 +106,11 @@ def main():
         print(f"{args.variant} ttl {args.ttl_ms} ms run {number}/{args.runs}", flush=True)
         # recreate, so the new ttl and policy apply and the router starts at a known state
         harness.run(harness.COMPOSE + ["up", "-d", "--build", "--force-recreate", *services])
-        harness.wait_healthy(args)
+        harness.wait_healthy([args.base_url])
         harness.run([str(harness.SEED_BINARY), "seed", "--database-url", harness.DATABASE_URL,
                      "--customers", str(args.customers)])
         harness.run(harness.COMPOSE + ["restart", *[s for s in services if s != "db"]])
-        harness.wait_healthy(args)
+        harness.wait_healthy([args.base_url])
         events = {}
 
         def cut():
