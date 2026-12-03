@@ -16,19 +16,24 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | The router as a server | `atom-router` | TCP, one task per connection, pushes to registered clients. |
 | Push and pull clients | `atom-client` | Two modes of one client. |
 | The router and propagation processes | `atom-lab` | `atom-router` and `atom-propagation`. |
-| Load test harness | `bench/` | k6 workload, runner and report. |
-| First measurement | `results/single` | Capacity 7 000 requests per second. |
+| Leases | `atom-client`, `atom-router` | Renewal, strict and soft TTL, waiting out a client that disconnects. |
+| Range locks and the write guard | `atom-client` | Held across connects and reconnects. Push clients only. |
+| Shard move | `atom-router`, `atom-api` | Copy, lock, compare, switch, prune, with its safety counts. |
+| Load test harness | `bench/` | k6 workload, runner, report, outage and move runs. |
+| Measurements | `results/` | Capacity and latency of single, push and pull, router resources, and shard moves. |
 | Version check microbenchmark | `atom-db` | 27 µs per check over loopback. |
 
-## Not built
+## Not built or not measured
 
-| Part | Planned step | What it needs |
-| --- | --- | --- |
-| Push and pull measurements | 5 (the code is built) | The runs: capacity and latency of push and pull, the router's resource use at 2 to 16 instances, and propagation at 4, 16 and 64. |
-| Outage experiments | 6 (the code is built) | The runs: kill the router and record the success share for pull, push strict and push soft, and the recovery time. |
-| Move runs on PostgreSQL | 8 (built and tested on real databases) | The runs of step 9: per-step times, lock length and the correctness criterion under k6 load. |
-| The `atdb` operator tool | cut line | A placeholder. The experiments drive the library directly. |
-| The `atom-db` facade | cut line | A placeholder that reserves the crate name. |
+| Part | What it needs |
+| --- | --- |
+| Propagation and outage measurements | The runs. The code is built. |
+| Scaling over several databases | Seeding each database with only its own hash range, then the runs. |
+| Convergence rounds before the lock | Not built (the plan's cut line). |
+| Moving a single customer | Not built. |
+| Locks for pull clients | Not built, so a move is not safe while pull clients write. |
+| The `atdb` operator tool | A placeholder. |
+| The `atom-db` facade | Only re-exports the client and the router. |
 
 ## The questions the project answers
 
@@ -38,6 +43,5 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 4. What happens to a client that is disconnected during a change.
 5. What happens when the router is down.
 6. Whether a version can be activated safely during a shard move.
-7. How the results compare with other systems of its kind.
 
-Questions 1 to 3 need the step 5 runs, 4 and 5 need step 6, and 6 needs steps 7 and 8.
+See the essay for what has been measured for each.

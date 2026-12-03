@@ -1,15 +1,15 @@
 # The client
 
-`atom-client` is what an application links. It holds the installed routing schema, the lookup against it, and the connection to the router in **push** or **pull** mode. Leases and the write guard are not built yet; see [Status and roadmap](../status.md).
+`atom-client` is what an application links. It holds the installed routing schema, the lookup against it, and the connection to the router in **push** or **pull** mode.
 
 ## The connection
 
 ```rust,ignore
 use std::num::NonZeroUsize;
-use atom_client::{Client, Mode};
+use atom_client::{Client, Mode, Policy};
 
 // Push: one connection the router writes every new schema to.
-let client = Client::connect("router:7000", Mode::Push).await?;
+let client = Client::connect("router:7000", Mode::Push { policy: Policy::Strict }).await?;
 
 // Pull: a check against the router before every lookup, over a pool of connections.
 let client = Client::connect(

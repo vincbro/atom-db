@@ -60,7 +60,7 @@ router.install(next, now_ms)?;
 | `schema_for(client, now)` | The current schema for a client, which gets a new lease with it. |
 | `clients_behind()` | The clients that have not got the current version, for a push. |
 | `lease_end_ms(client)` | Last renewal plus the lease plus the margin: when the client can surely no longer use its old schema. |
-| `handle(client, message, now)` | The same calls for a decoded `Hello`, `Renew`, `Ack` or `LockConfirm`. A message only the router sends is refused. |
+| `handle(client, message, now)` | The same calls for a decoded `Hello`, `Check`, `Renew`, `Ack`, `LockConfirm` or `Released`. A message only the router sends is refused. |
 
 A schema reply is a [`Frame`](#frames): the schema **encoded once per version**, shared by every client that gets it. Sending to N clients costs N reference-count bumps and no encoding. Measured with `just bench` on a schema of 64 routes and 1024 overrides, one client's frame went from 14.9 µs (clone and encode) to 11 ns.
 
@@ -92,7 +92,7 @@ let took = server.wait_until_acked(sent).await;
 - A client that says `Hello` is **registered for pushes**: every schema `install` makes current is handed to its connection, which writes the same shared frame without being asked. A client that only sends `Check` is never pushed to, so push and pull use the same server.
 - The router sits behind **one mutex**, held for a few nanoseconds and never across an `.await`.
 - `wait_until_acked(sent)` waits until every registered client has acked the current version, and returns the time since `sent`: the *propagation time*. It measures from the moment the schema was handed to the connections to the moment the last ack was handled.
-- A connection that ends, or sends bytes that are not a message, ends only itself: the server drops its record and goes on.
+- A connection that ends, or sends bytes that are not a message, ends only itself: the server stops pushing to it, keeps its record until its lease ends and goes on.
 
 ## Moves
 
@@ -104,6 +104,8 @@ A move holds an area of the lock grid, and each step is written to the store bef
 | `advance_move(id, step, now)` | Goes to the next step, or aborts. A move only goes forward: `Copying`, `Locked`, `UnlockSent`, `Done`, with `Aborted` possible before `UnlockSent`. |
 | `unlock(id, schema, now)` | Ends a lock by switching to a new schema. |
 | `lock_confirmed(client, id)` and `confirmations(id)` | Count the clients that hold the lock. |
+| `lock_frame(id, timeout)` and `held_locks()` | The `Lock` message, and those of the moves locked now, which a connecting client is sent. |
+| `held_writes(id)` | The writes the clients said had waited at the lock. |
 
 `unlock` is the one step with an order that matters: it encodes the unlock, **stores the new version**, then **journals `UnlockSent`**, and only then returns the frame to send. A restart between the last two leaves the new version in force and the move aborted, which the data checksums already allow.
 

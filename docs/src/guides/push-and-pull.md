@@ -11,14 +11,14 @@ atom-router --listen 0.0.0.0:7000 --store router.db \
     --database a=postgres://atom:atom@db:5432/atom
 ```
 
-The first start builds version 1 from the `--database` flags, giving each database an equal part of the hash space in order (one database holds everything). Every later start reads the store and ignores the flags. `--ttl-ms` and `--margin-ms` set the lease the router puts on every schema (5000 and 500 by default).
+The first start builds version 1 from the `--database` flags, giving each database an equal part of the hash space in order (one database holds everything). Every later start reads the store and ignores the flags. `--ttl-ms` and `--margin-ms` set the lease the router puts on every schema (5000 and 500 by default). `--spare NAME=URL` adds a database that owns nothing yet, and `--admin ADDR` accepts the command that [moves a range](../reference/shard-move.md#on-postgresql) to it.
 
 ## The API
 
 `atom-api serve` takes the system with `--routing`:
 
 ```sh
-atom-api serve --routing push --router router:7000
+atom-api serve --routing push --router router:7000 --lease strict   # or soft
 atom-api serve --routing pull --router router:7000 --pull-connections 16
 atom-api serve --database-url postgres://...            # single, as before
 ```

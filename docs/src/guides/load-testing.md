@@ -47,21 +47,6 @@ A run **passes** a rate when at least 99 percent of the requests that should hav
 
 `just report` writes the capacity, the latency at a chosen load, and the tool versions into `writeups/essay/data/results.yaml`, which is where the essay reads its numbers from.
 
-## The first result
-
-For the single database, five runs per rate:
-
-| Rate (requests/s) | Median p95 | Passes |
-| --- | --- | --- |
-| 4 000 | 4.4 ms | yes |
-| 7 000 | 44.5 ms | yes |
-| 8 000 | 253 ms | no, by 3 ms |
-| 9 000 | 99 ms | yes, but 8 000 failed, so it does not count |
-
-The capacity is **7 000 requests per second**. Near the knee p95 swings from 54 to 429 ms between runs at the same rate, so five runs cannot place the knee more precisely than between about 7 000 and 9 000. At the fixed load of 4 000 requests per second the latency is p50 0.7 ms, p95 4.4 ms and p99 37.4 ms.
-
-These runs were made on one machine that also ran k6 and Docker's virtual machine, and on a tree that had not been committed. The essay lists both as sources of error.
-
 ## Router outage runs
 
 `just outage <variant>` kills the router under a steady load and records how many requests still succeed. The variants are `pull`, `push-strict` and `push-soft`, and `--ttl-ms` sets the lease the router grants (default 5000). One run starts the system, runs k6 at `--rate` requests per second (default 500, well under capacity), stops the router container after `--before` seconds, starts it again `--outage` seconds later and keeps loading for `--after` seconds.

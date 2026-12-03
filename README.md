@@ -19,7 +19,8 @@ Democritus and his teacher Leucippus asked what happens if you keep cutting some
 
 | Crate | Who uses it | Role |
 | --- | --- | --- |
-| `atom-core` | internal | Shared types: `RouteHash`, routing schema, wire and admin protocol, checksum tree. |
+| `atom-core` | internal | Shared types: `RouteHash`, routing schema, wire protocol, checksum tree. |
+| `atom-api` | none (not published) | The example parking API that the experiments measure. |
 | `atom-client` | internal (use `atom-db`) | Local routing, leases, lock handshake, write guards. |
 | `atom-router` | internal (use `atom-db`) | The router as a library: you plug in storage and data movement through traits. |
 | `atom-lab` | none (not published) | The processes the experiments run: the router (`atom-router`) and the propagation measurement (`atom-propagation`). |
@@ -56,13 +57,13 @@ These commands are the planned interface, not yet implemented.
 2. **Pull:** sharding with local routing; the routing version is checked against the router before every request.
 3. **Push:** sharding with local routing; the router keeps a persistent TCP connection to every client and pushes changes. This is the main design.
 
-## Design (current theory)
+## Design
 
 ### Routing and leases
 
 - Each client reads its local routing schema for ~99% of requests, with no router involvement.
 - Every schema sent to a client carries a **TTL, per client**. Any schema update refreshes that client's TTL.
-- When the TTL reaches 0 the client must request a fresh schema. This doubles as a **heartbeat**: the router learns which connections are alive and which have drifted.
+- A client renews its lease three times per TTL. This doubles as a **heartbeat**: the router learns which connections are alive and which have drifted.
 - The TTL is also the safety bound for disconnected clients: after `last_renewal + TTL + margin` the router knows a client can no longer write with its old schema. A client whose connection drops is waited for until then.
 - When the TTL has run out, a **strict** client stops serving. A **soft** client keeps answering reads from the schema it holds, but refuses writes, since it cannot know what is being moved.
 
@@ -134,31 +135,30 @@ Messages between the router and a client are length-prefixed frames: a `u32` byt
 
 ### Dynamic sharding (non-locking split)
 
-The same protocol moves any selector: a hash range (split) or one customer (override). Overlapping selectors are never in flight at the same time, and range copies exclude customers that are overridden away.
+`Mover::split` moves a hash range. Moving a single customer (an override) is not built. Overlapping moves are never in flight at the same time, and a range with an override inside is refused.
 
-Example: database A holds the whole hash space and is split into A (the lower half) and B (the upper half).
+Example: database A holds the whole hash space and its upper half is moved to B, an empty database registered with the router as a spare.
 
-1. **Provision:** the router starts a new database B (a Docker container for this project).
-2. **Baseline:** the router builds a checksum tree for the upper half on A and copies the range to B, then builds the tree on B. Clients keep writing to A, unaware.
-3. **Converge:** repeat tree comparison rounds; descend only into mismatching chunks and re-copy those rows. Each round is smaller than the last.
-4. **Lock:** `Lock(upper half)`. Once every client confirms, A is quiescent for that range.
-5. **Final diff:** compare A and B checksum trees one last time; repair any mismatching chunks. If nothing differs, go on.
-6. **Unlock:** `Unlock(new_schema)` pointing the upper half at B. Wait until every client has acked the new schema or its TTL has lapsed.
-7. **Prune:** delete the upper half from A.
+1. **Copy:** the rows of the upper half are read from A and written to B. Clients keep writing to A.
+2. **Lock:** `Lock(upper half)`. Once every client confirms, A is quiescent for that range.
+3. **Compare:** read both sides and compare their checksum trees. If they differ, copy or delete the differing rows on B and compare again. Abort if they still differ, or if this outlasts the lock timeout. Repeated convergence rounds before the lock are not built.
+4. **Unlock:** `Unlock(new_schema)` pointing the upper half at B. Wait until every client has acked, or the lease of a disconnected one has lapsed.
+5. **Prune:** delete the upper half from A, except rows added or changed there since the comparison.
 
 Clients never record edits. Correctness comes from the checksum tree, so a client
 dying mid-move cannot lose data. Every state transition is logged by the router
 for audit.
 
-### Operator CLI
+### Operator CLI (planned)
 
-Nothing is rebalanced automatically (out of scope in the plan). `atdb` talks to the router's admin API. Clients report per-range counters and top-k hot customers with their TTL heartbeat, and the CLI shows per-database size, load and hot ranges. Rule of thumb: if halving a range balances it, split it; if one customer dominates the range, isolate that customer with an override.
+Nothing is rebalanced automatically (out of scope in the plan). The plan is that `atdb` talks to the router's admin API, and that clients report per-range counters and hot customers so the CLI can show load. None of this is built: a move is started with the line `split FIRST LAST SOURCE TARGET` on the router's `--admin` port.
 
 ### Safety invariant
 
 No acknowledged write may be lost or land on the wrong shard. Checked by
-range checksums between source and target, and by counting requests routed to a
-shard that does not own the key.
+range checksums between source and target, by counting the rows written to the
+source after the final comparison, and by the load test, which looks up every
+acknowledged write on the database that owns it.
 
 ## Structure
 
@@ -169,15 +169,17 @@ shard that does not own the key.
 ├── CONTRIBUTING.md          Setup, just recipes, lints, formatting, commits
 ├── writeups/                Everything that is written for school
 │   ├── plan/                Project plan (Swedish): md, typst source, PDF
-│   └── essay/               The final essay (Typst): Examensrapport.typ, chapters/, data/ (results, baseline), refs.yml
+│   └── essay/               The final essay (Typst): Examensrapport.typ, chapters/, data/ (results), refs.yml
 ├── code-standards/          Submodule: shared style (S-…) and performance (P-…) rules, review and commit skills
 ├── STANDARDS.local.md       What is specific to Atom: gate, hot paths, overrides
 ├── docs/                    The book (mdBook): concepts, reference, guides
-├── crates/                  Rust workspace (may move to its own repo) (planned)
-│   ├── atom-core/           Shared types: RouteHash, routing schema, wire/admin protocol, checksum tree
+├── crates/                  Rust workspace (may move to its own repo)
+│   ├── atom-api/            The example API that is measured
+│   ├── atom-lab/            The experiment processes
+│   ├── atom-core/           Shared types: RouteHash, routing schema, wire protocol, checksum tree
 │   ├── atom-client/         Library for applications: local routing, leases, lock handshake, write guards
 │   ├── atom-router/         Library for router authors: schema, leases, locks, shard-move orchestrator, admin API
-│   ├── atom-cli/            CLI library + thin main.rs, binary `atdb`: register, extend, status, ...
+│   ├── atom-cli/            CLI library + thin main.rs, binary `atdb` (placeholder)
 │   └── atom-db/             Pure library facade; re-exports atom-client and atom-router behind features
 ├── bench/                   k6 workload, runner and report scripts
 ├── infra/                   docker-compose: PostgreSQL shards, router, API instances
@@ -188,8 +190,6 @@ shard that does not own the key.
 ├── clippy.toml  rustfmt.toml  deny.toml  taplo.toml  rust-toolchain.toml
 └── .githooks/  .github/     commit-msg hook and CI
 ```
-
-Directories marked *planned* do not exist yet.
 
 ## Code guidelines
 
