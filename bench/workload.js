@@ -13,6 +13,7 @@
 //   DURATION    the measured part, default 60s
 //   WRITE_SHARE share of requests that start a session, default 0.15
 //   SUMMARY     path the JSON summary is written to
+//   ACKS        when set, log `ack CUSTOMER SESSION` for every write the API acknowledged
 
 import http from 'k6/http';
 import { check } from 'k6';
@@ -23,6 +24,7 @@ const RATE = Number(__ENV.RATE);
 const WARMUP = __ENV.WARMUP || '30s';
 const DURATION = __ENV.DURATION || '60s';
 const WRITE_SHARE = Number(__ENV.WRITE_SHARE || 0.15);
+const ACKS = Boolean(__ENV.ACKS);
 
 // The shape of the seeded data (crates/atom-api/src/seed.rs): the first 10 customers hold
 // 20 percent of the sessions, the next 1 percent of customers hold 30 percent, the rest 50.
@@ -89,7 +91,11 @@ export default function () {
     response = http.post(`${base}/customers/${id}/sessions`, JSON.stringify({ vehicle_id: 1 }), {
       headers: { 'Content-Type': 'application/json' },
       tags: { op: 'write' },
+      responseType: ACKS ? 'text' : 'none',
     });
+    if (ACKS && response.status === 200) {
+      console.log(`ack ${id} ${response.json('id')}`);
+    }
   } else if (pick < WRITE_SHARE + (1 - WRITE_SHARE) / 2) {
     response = http.get(`${base}/customers/${id}/vehicles`, { tags: { op: 'vehicles' } });
   } else {

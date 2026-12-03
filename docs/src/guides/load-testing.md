@@ -82,3 +82,7 @@ just move 9223372036854775808 18446744073709551615 0 1
 ```
 
 The last line moves the upper half of the hash space from database 0 to database 1 and prints the report. The router's schema must already list `db-b`, which only the first start of a new router store does. The store is inside the container, so `docker compose ... up -d --force-recreate router` gives each run a fresh one.
+
+## A shard move under load
+
+`just move-load` starts the push system with an empty second database, runs k6 at `--rate` requests per second, moves the upper half of the hash space while it runs, and then looks up every write the API acknowledged on the database that owns it. Each run writes `results/move/run-<m>/result.json` with the move's report, `lost_writes` and `left_on_source`, and the command fails if either or `wrong_shard_writes` is not zero.

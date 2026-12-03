@@ -191,6 +191,11 @@ load system rates *args: dist
 move first last source target:
     echo "split {{ first }} {{ last }} {{ source }} {{ target }}" | nc -w 600 127.0.0.1 7100
 
+# Move half the hash space under load and check every acknowledged write: just move-load
+# --runs 5. Needs docker and k6.
+move-load *args: dist
+    python3 -I bench/move.py {{ args }}
+
 # Kill the router under load and record the success share and recovery time:
 # just outage push-strict --ttl-ms 5000. Variants: pull, push-strict, push-soft.
 outage variant *args: dist
