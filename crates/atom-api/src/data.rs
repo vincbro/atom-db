@@ -60,15 +60,15 @@ impl Table {
     fn delete(self) -> &'static str {
         match self {
             Self::Customers => {
-                "DELETE FROM customers WHERE (route_hash, id) IN \
+                "DELETE FROM customers WHERE route_hash = ANY($1) AND (route_hash, id) IN \
                  (SELECT * FROM unnest($1::bigint[], $2::bigint[]))"
             }
             Self::Vehicles => {
-                "DELETE FROM vehicles WHERE (route_hash, id) IN \
+                "DELETE FROM vehicles WHERE route_hash = ANY($1) AND (route_hash, id) IN \
                  (SELECT * FROM unnest($1::bigint[], $2::bigint[]))"
             }
             Self::Sessions => {
-                "DELETE FROM parking_sessions WHERE (route_hash, id) IN \
+                "DELETE FROM parking_sessions WHERE route_hash = ANY($1) AND (route_hash, id) IN \
                  (SELECT * FROM unnest($1::bigint[], $2::bigint[]))"
             }
         }
@@ -148,6 +148,8 @@ impl Data for PgData {
             for chunk in named.chunks(CHUNK) {
                 let (hashes, ids) = unzip(chunk);
                 sqlx::query(table.delete())
+                    // a kept plan turns generic and probes the index once per named row
+                    .persistent(false)
                     .bind(hashes)
                     .bind(ids)
                     .execute(pool)
@@ -162,9 +164,11 @@ fn key(table: Table, id: i64) -> u64 {
     (table.tag() << TABLE_SHIFT) | (u64::from_ne_bytes(id.to_ne_bytes()) & ID_MASK)
 }
 
-/// The (hash, id) of every row of `table` in `rows`, as the columns store them.
+/// The (hash, id) of every row of `table` in `rows`, as the columns store them, in order:
+/// a chunk then names few hashes, which keeps its statement on the `route_hash` index.
 fn named(table: Table, rows: &[Row]) -> Vec<(i64, i64)> {
-    rows.iter()
+    let mut named: Vec<(i64, i64)> = rows
+        .iter()
         .filter(|row| row.key >> TABLE_SHIFT == table.tag())
         .map(|row| {
             let id = u64::from_ne_bytes((row.key & ID_MASK).to_ne_bytes());
@@ -173,7 +177,9 @@ fn named(table: Table, rows: &[Row]) -> Vec<(i64, i64)> {
                 i64::from_ne_bytes(id.to_ne_bytes()),
             )
         })
-        .collect()
+        .collect();
+    named.sort_unstable();
+    named
 }
 
 fn unzip(named: &[(i64, i64)]) -> (Vec<i64>, Vec<i64>) {
@@ -199,9 +205,10 @@ fn signed_ranges(range: Range) -> Vec<(i64, i64)> {
 
 async fn copy_customers(from: &PgPool, to: &PgPool, hashes: &[i64], ids: &[i64]) -> Result<()> {
     let found: Vec<(i64, String, i64)> = sqlx::query_as(
-        "SELECT id, name, route_hash FROM customers WHERE (route_hash, id) IN \
+        "SELECT id, name, route_hash FROM customers WHERE route_hash = ANY($1) AND (route_hash, id) IN \
          (SELECT * FROM unnest($1::bigint[], $2::bigint[]))",
     )
+    .persistent(false)
     .bind(hashes)
     .bind(ids)
     .fetch_all(from)
@@ -224,9 +231,10 @@ async fn copy_customers(from: &PgPool, to: &PgPool, hashes: &[i64], ids: &[i64])
 
 async fn copy_vehicles(from: &PgPool, to: &PgPool, hashes: &[i64], ids: &[i64]) -> Result<()> {
     let found: Vec<(i64, i64, String, i64)> = sqlx::query_as(
-        "SELECT id, customer_id, plate, route_hash FROM vehicles WHERE (route_hash, id) IN \
+        "SELECT id, customer_id, plate, route_hash FROM vehicles WHERE route_hash = ANY($1) AND (route_hash, id) IN \
          (SELECT * FROM unnest($1::bigint[], $2::bigint[]))",
     )
+    .persistent(false)
     .bind(hashes)
     .bind(ids)
     .fetch_all(from)
@@ -256,9 +264,10 @@ type SessionRow = (i64, i64, i64, i64, Option<i64>, i64);
 async fn copy_sessions(from: &PgPool, to: &PgPool, hashes: &[i64], ids: &[i64]) -> Result<()> {
     let found: Vec<SessionRow> = sqlx::query_as(
         "SELECT id, customer_id, vehicle_id, started_ms, ended_ms, route_hash \
-         FROM parking_sessions WHERE (route_hash, id) IN \
+         FROM parking_sessions WHERE route_hash = ANY($1) AND (route_hash, id) IN \
          (SELECT * FROM unnest($1::bigint[], $2::bigint[]))",
     )
+    .persistent(false)
     .bind(hashes)
     .bind(ids)
     .fetch_all(from)
