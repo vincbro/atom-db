@@ -21,9 +21,25 @@ This chapter reports the measurements of Atom, one sub-question at a time. Every
   caption: [Capacity of the three solutions: highest load with at least 99 percent successful requests and p95 below 250 ms. Median over #num(results.environment.runs_per_level) runs.],
 ) <fig-capacity>
 
-The push model's capacity was a factor #num(ratio(results.capacity.push, results.capacity.single), digits: 1) of the single database's and a factor #num(ratio(results.capacity.push, results.capacity.pull), digits: 1) of the pull model's. The pull model pays for one extra round trip to the router on every request, which the push model does not.
+The three capacities lie within one load step of 1 000 requests per second of each other. The order between them did not repeat when the same measurement was made in an earlier session, so these runs do not show that any of the three has a higher capacity than another on one database.
 
-#todo[Confirm against the data what limited each solution: the database, the router or the API instance. This answers sub-question 1.]
+@tab-cpu shows the processor use at each solution's capacity, where #num(results.environment.vm_cores * 100) percent means that a container uses all its cores.
+
+#figure(
+  tbl(
+    columns: (1fr, auto, auto, auto),
+    align: (left, right, right, right),
+    header: ([Solution], [API (%)], [Database (%)], [Router (%)]),
+    rows: (("single", [Single database]), ("pull", [Pull]), ("push", [Push])).map(((key, label)) => {
+      let c = results.cpu_at_capacity.at(key)
+      (label, num(c.api), num(c.db), if c.router == none { none } else { num(c.router) })
+    }),
+  ),
+  caption: [Mean processor use at capacity, in percent of one core. A dash means the solution has no router.],
+  kind: table,
+) <tab-cpu>
+
+All three solutions ran on one database here. In all three, that one database was closer to its limit than the API instance. This suggests that p95 grows mainly because requests wait for the database, although waiting time was not measured directly. This is the limit that sharding is meant to remove by adding databases (@sec-expected-scaling), not a limit of a sharded system as a whole. The pull model's router had processor time to spare, so these runs do not show it limiting the capacity.
 
 == Latency <sec-latency>
 

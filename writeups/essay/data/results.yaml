@@ -19,15 +19,22 @@ environment:
 # Highest load with >= 99 % successful requests and p95 < 250 ms.
 capacity:
   single: 12000
-  pull: 10000
-  push: 12000
+  pull: 11000
+  push: 11000
+
+# Mean CPU at the capacity level, median over the runs, from results/<system>/rate-<capacity>.
+# Percent of one core, so a container limited to 2 cores peaks at 200. null = no router.
+cpu_at_capacity:
+  single: { api: 153, db: 189, router: null }
+  pull: { api: 165, db: 178, router: 25 }
+  push: { api: 157, db: 183, router: 0 }
 
 # Latency in ms at one fixed load, the same for all three solutions.
 latency:
   load_rps: 4000
-  single: { p50: 0.6, p95: 1.1, p99: 4.4 }
-  pull: { p50: 0.7, p95: 1.6, p99: 7.8 }
-  push: { p50: 0.6, p95: 1.1, p99: 5.5 }
+  single: { p50: 0.6, p95: 1.1, p99: 4.3 }
+  pull: { p50: 0.7, p95: 1.4, p99: 7.6 }
+  push: { p50: 0.6, p95: 1.2, p99: 5.1 }
 
 # ------------------------------------------- Scaling with the number of databases
 # Push model, capacity (requests/second) per number of PostgreSQL shards.
@@ -45,17 +52,17 @@ routing:
 # ------------------------------------------------------------ Router resource use
 # At 70 % of capacity, per number of API instances. CPU in percent, memory in MB.
 router_resources:
-  - { instances: 2, push_cpu: 0.0, pull_cpu: 20.3, push_mem: 2.7, pull_mem: 3.2 }
-  - { instances: 4, push_cpu: 0.1, pull_cpu: 22.5, push_mem: 3.2, pull_mem: 3.7 }
-  - { instances: 8, push_cpu: 0.0, pull_cpu: 25.9, push_mem: 2.2, pull_mem: 3.9 }
-  - { instances: 16, push_cpu: 0.1, pull_cpu: 28.4, push_mem: 1.7, pull_mem: 6.4 }
+  - { instances: 2, push_cpu: 0.0, pull_cpu: 23.5, push_mem: 2.8, pull_mem: 3.2 }
+  - { instances: 4, push_cpu: 0.0, pull_cpu: 25.1, push_mem: 3.2, pull_mem: 3.5 }
+  - { instances: 8, push_cpu: 0.0, pull_cpu: 27.4, push_mem: 2.2, pull_mem: 3.8 }
+  - { instances: 16, push_cpu: 0.1, pull_cpu: 30.7, push_mem: 1.5, pull_mem: 6.4 }
 
 # ------------------------------------------------------------ Propagation (push)
 # Milliseconds until every instance has installed and acknowledged a new version.
 propagation:
-  - { instances: 4, p50: null, p95: null, max: null }
-  - { instances: 16, p50: null, p95: null, max: null }
-  - { instances: 64, p50: null, p95: null, max: null }
+  - { instances: 4, p50: 0.14, p95: 0.24, max: 0.34 }
+  - { instances: 16, p50: 0.17, p95: 0.22, max: 0.27 }
+  - { instances: 64, p50: 0.51, p95: 0.60, max: 0.66 }
 
 # --------------------------------------------------- Leases and router outage
 # Per lease length (seconds): longest a move waited for a cut-off client, and the share
@@ -63,41 +70,41 @@ propagation:
 clients: 16 # a chosen number, the most instances measured; the rate is derived from it
 outage_seconds: 60
 ttl:
-  - { seconds: 1, wait_s: null, outage_success: null }
-  - { seconds: 5, wait_s: null, outage_success: null }
-  - { seconds: 15, wait_s: null, outage_success: null }
+  - { seconds: 1, wait_s: 1.4, outage_success: 0.0 }
+  - { seconds: 5, wait_s: 5.5, outage_success: 4.4 }
+  - { seconds: 15, wait_s: 15.5, outage_success: 18.6 }
 
 # Push strict, push soft and pull with a 5 s lease: success share (percent) while the
 # router is down, and seconds from its return until requests succeed again.
 outage:
-  pull: { success: null, recovery_s: null }
-  push-strict: { success: null, recovery_s: null }
-  push-soft: { success: null, recovery_s: null }
+  pull: { success: 0.0, recovery_s: 0.8 }
+  push-strict: { success: 4.4, recovery_s: 0.8 }
+  push-soft: { success: 85.6, recovery_s: 8.8 }
 
 # A push client cut off just before a move, summed over all lease lengths: reads it was
 # answered after the routing switched and how many of them from the old owner, writes it
 # made to the old owner after the switch, writes lost and writes it refused.
 disconnect:
-  strict: { runs: null, reads_after_switch: null, stale_reads: null, stale_writes: null, lost_writes: null, refused_writes: null }
-  soft: { runs: null, reads_after_switch: null, stale_reads: null, stale_writes: null, lost_writes: null, refused_writes: null }
+  strict: { runs: 15, reads_after_switch: 0, stale_reads: 0, stale_writes: 0, lost_writes: 0, refused_writes: 9747 }
+  soft: { runs: 15, reads_after_switch: 6368, stale_reads: 6368, stale_writes: 0, lost_writes: 0, refused_writes: 9574 }
 
 # --------------------------------------------------------------------- Shard move
 move:
-  rows: 1811406 # copied in the baseline, median
+  rows: 1811417 # copied in the baseline, median
   runs: 5
   rate_rps: 500 # load during the move, one API instance
   lost_writes: 0 # across all runs, of the acknowledged writes
-  acknowledged_writes: 35696 # across all runs
+  acknowledged_writes: 35554 # across all runs
   wrong_shard_writes: 0 # across all runs
-  held_writes_max: 163 # most writes waiting at the lock in one run
-  lock_ms_p50: 3999
-  lock_ms_max: 4045
-  corrected_rows: 944 # rows the comparison under the lock re-copied, median
+  held_writes_max: 175 # most writes waiting at the lock in one run
+  lock_ms_p50: 4067
+  lock_ms_max: 4139
+  corrected_rows: 930 # rows the comparison under the lock re-copied, median
   # Time per step, medians, in seconds unless the field name says ms. The compare
   # step is inside the lock, and so is the confirmation.
-  step_copy_s: 23.6
-  step_confirm_ms: 0.083
-  step_compare_s: 4.0
-  step_unlock_ms: 0.466
-  step_prune_s: 16.6
-  total_s: 43.9
+  step_copy_s: 23.7
+  step_confirm_ms: 0.064
+  step_compare_s: 4.1
+  step_unlock_ms: 0.871
+  step_prune_s: 16.7
+  total_s: 44.8

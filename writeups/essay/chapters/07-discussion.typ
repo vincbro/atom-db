@@ -34,6 +34,14 @@
 
 #todo[Add what surprised you, what was easier or harder than expected, and which variant (strict or soft TTL) you would choose for a deployed service. Support every claim with a result.]
 
+== How push is expected to scale <sec-expected-scaling>
+
+With one database, the capacities of the three solutions were within one load step of each other (@sec-capacity). This is expected, since they are then limited by the same database, and the comparison therefore does not show what sharding gains. The following is reasoning from the design and @tab-cpu, not a measured result.
+
+Push scales horizontally. The database limit in the measurements belongs to a single database. With many small customers, the data and load can be spread over as many shards as needed, in principle down to one customer per shard. When the API instances become the limit, more of those can be added too. The router takes no part in ordinary requests, so neither step adds work to a shared component in the request path. In the pull model every request still passes the router, however many shards and instances there are.
+
+Growth is not unlimited. Each API instance keeps a connection pool per shard, so the number of database connections grows with instances times shards. The router's work grows with the number of instances and changes. A single heavily loaded customer cannot be divided over several shards. In a deployed system the network between the API and the database is also slower than on one computer, so requests wait longer for the database, which affects p95. None of this expectation has been measured (@sec-efficiency).
+
 == Sources of error and limitations
 
 The conclusions apply to this prototype and this test environment only. The test environment is one computer running containers, so the components and the load generator compete for the same machine and the network between them is much faster than in a real deployment, the workload is constructed, and every level was run only a limited number of times.
