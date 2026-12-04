@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run every experiment of the essay in one session, on an idle machine, and fill results.yaml.
 
-    bench/overnight.py                 # everything but scaling, roughly 6 hours
+    bench/overnight.py                 # everything but scaling and growth, roughly 6 hours
+    bench/overnight.py --only grow ceiling   # push and pull as APIs and databases grow together
     bench/overnight.py --rehearse      # every step once and short, about 15 minutes
     bench/overnight.py --only move outage
 
@@ -25,14 +26,23 @@ import report  # noqa: E402
 import run as harness  # noqa: E402
 
 BENCH = harness.ROOT / "bench"
-STEPS = ("experiments", "capacity", "resources", "scaling", "outage", "move")
-# scaling is left out of a session unless asked for with --only
-SESSION = tuple(step for step in STEPS if step != "scaling")
+STEPS = ("experiments", "capacity", "resources", "scaling", "outage", "move", "grow", "ceiling")
+# these are left out of a session unless asked for with --only
+SESSION = tuple(step for step in STEPS if step not in ("scaling", "grow", "ceiling"))
 RATES = (4000, 7000, 8000, 9000, 10000, 11000, 12000, 13000)
 # push on more databases is run until a rate fails, so this goes further up
 SCALING_RATES = RATES + (14000, 16000, 18000, 20000, 24000)
 LATENCY_RPS = 4000
 INSTANCES = (2, 4, 8, 16)
+# one API instance per database; the API is held small so that it is the limit, not the database
+PAIRS = (1, 2, 4)
+GROW_API_CPUS = 0.5
+# offered load per pair, tried upwards until a system fails
+PAIR_RATES = (2800, 3000, 3200, 3400, 3600, 3800, 4000, 4400, 4800)
+# the router's limit in the ceiling step: artificial, to bring its ceiling within reach
+CEILING_ROUTER_CPUS = 0.25
+# the capped pull router gives out below the pairs' own limit, so these start lower
+CEILING_RATES = (2000, 2400) + PAIR_RATES
 # (variant, lease in ms): strict at every lease for the table, all three at 5 s
 OUTAGES = (("push-strict", 1000), ("push-strict", 5000), ("push-strict", 15000), ("push-soft", 5000), ("pull", 5000))
 
@@ -110,6 +120,43 @@ class Session:
                     break
         self.call("report.py", "scaling", "--results", self.results)
 
+    def grow(self):
+        self.grown("grow", PAIRS, PAIR_RATES, router_cpus=None)
+
+    def ceiling(self):
+        """The largest setup again with a small router, for both systems."""
+        self.grown("grow-capped", PAIRS[-1:], CEILING_RATES, router_cpus=CEILING_ROUTER_CPUS)
+
+    def grown(self, name, pairs, rates, router_cpus):
+        """Push and pull take turns at each rate, so that drift during the night hits both."""
+        root = self.results / name
+        if root.exists():
+            aside = self.results / "previous" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            root.rename(aside)
+        quick = ["--runs", 1, "--warmup", 3, "--duration", 10] if self.args.rehearse else ["--runs", 3]
+        os.environ["API_CPUS"] = str(GROW_API_CPUS)
+        if router_cpus:
+            os.environ["ROUTER_CPUS"] = str(router_cpus)
+        try:
+            for count in pairs[:2] if self.args.rehearse else pairs:
+                directory = root / f"pairs-{count}"
+                passing = ["push", "pull"]
+                for per_pair in rates[:1] if self.args.rehearse else rates:
+                    rate = per_pair * count
+                    for system in list(passing):
+                        self.stop_containers()
+                        ran = self.call("run.py", system, "--rates", rate, "--results", directory,
+                                        "--instances", count, "--shards", count, "--pool-per-instance", *quick)
+                        if not ran or not report.passes(report.read_levels(directory / system)[rate]):
+                            passing.remove(system)
+                    if not passing:
+                        break
+        finally:
+            os.environ.pop("API_CPUS", None)
+            os.environ.pop("ROUTER_CPUS", None)
+        self.call("report.py", name, "--results", self.results)
+
     def outage(self):
         quick = ["--runs", 1, "--before", 5, "--outage", 8, "--after", 8] if self.args.rehearse else []
         for variant, ttl_ms in OUTAGES:
@@ -141,7 +188,8 @@ def refuse_if_not_idle(args):
 
 def set_aside(results):
     earlier = [results / name for name in
-               ("single", "push", "pull", "resources", "scaling", "outage", "move", "propagation", "disconnect")]
+               ("single", "push", "pull", "resources", "scaling", "outage", "move", "propagation", "disconnect",
+                "grow", "grow-capped")]
     earlier = [path for path in earlier if path.exists()]
     if earlier:
         aside = results / "previous" / time.strftime("%Y%m%d-%H%M%S")

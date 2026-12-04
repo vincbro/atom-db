@@ -121,7 +121,7 @@ services:
     ports:
       - "127.0.0.1:7000:7000"
       - "127.0.0.1:7100:7100"
-    cpus: 2
+    cpus: ${ROUTER_CPUS:-2}
     mem_limit: 1g
 
   api-push:
@@ -135,7 +135,7 @@ services:
     command: ["serve", "--routing", "push", "--router", "router:7000", "--lease", "${LEASE:-strict}", "--listen", "0.0.0.0:3000", "--connections", "${CONNECTIONS:-32}"]
     ports:
       - "127.0.0.1:${API_PORTS:-3000}:3000"
-    cpus: 2
+    cpus: ${API_CPUS:-2}
     mem_limit: 1g
 
   api-pull:
@@ -149,6 +149,6 @@ services:
     command: ["serve", "--routing", "pull", "--router", "router:7000", "--pull-connections", "16", "--listen", "0.0.0.0:3000", "--connections", "${CONNECTIONS:-32}"]
     ports:
       - "127.0.0.1:${API_PORTS:-3000}:3000"
-    cpus: 2
+    cpus: ${API_CPUS:-2}
     mem_limit: 1g
 

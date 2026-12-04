@@ -16,6 +16,9 @@ median above the knee never counts. Only the measured phase counts; the warm-up 
     bench/report.py outage                     # success and recovery while the router is
                                                # down, from results/outage, into results.yaml
     bench/report.py move                       # the move figures, from results/move
+    bench/report.py grow                       # push and pull per number of API and database
+                                               # pairs, from results/grow (or grow-capped), into
+                                               # <results>/<name>/summary.md
 """
 
 import argparse
@@ -167,6 +170,40 @@ def scaling(results):
     print(f"wrote {YAML}")
 
 
+def grow(results, name):
+    """Capacity, speed-up and CPU per request as API instances and databases grow together."""
+    lines = ["| pairs | system | capacity (req/s) | speed-up | API CPU ms/request | router CPU % at capacity |",
+             "|---|---|---|---|---|---|"]
+    first = {}
+    for directory in sorted((results / name).glob("pairs-*"), key=lambda p: int(p.name[6:])):
+        pairs = int(directory.name[6:])
+        # CPU per request is compared at one load, the highest that both systems pass
+        both = {system: read_levels(directory / system) for system in ("push", "pull")}
+        shared = [rate for rate in both["push"] if rate in both["pull"]
+                  and passes(both["push"][rate]) and passes(both["pull"][rate])]
+        for system, levels in both.items():
+            capacity = capacity_of(levels)
+            if capacity is None:
+                lines.append(f"| {pairs} | {system} | below the lowest rate tried | | | |")
+                continue
+            bound = "at least " if capacity == max(levels) else ""
+            first.setdefault(system, (pairs, capacity))
+            speed_up = f"{capacity / first[system][1]:.2f}" if first[system][0] == 1 else ""
+            cost = ""
+            if shared:
+                used = statistics.median(
+                    sum(value["cpu"] for container, value in run["resources"].items()
+                        if container.startswith(f"atom-api-{system}-")) for run in levels[max(shared)])
+                cost = f"{used * 10 / max(shared):.3f} (at {max(shared)})"
+            router = statistics.median(run["resources"]["atom-router-1"]["cpu"] for run in levels[capacity])
+            lines.append(f"| {pairs} | {system} | {bound}{capacity} | {speed_up} | {cost} | {router:.0f} |")
+    if len(lines) == 2:
+        sys.exit(f"no runs under {results / name}")
+    text = "\n".join(lines) + "\n"
+    (results / name / "summary.md").write_text(text)
+    print(text)
+
+
 def outage(results):
     """Fill the outage figures from results/outage/<variant>-ttl<ms>/run-<n>/result.json."""
     runs = defaultdict(list)
@@ -245,6 +282,9 @@ def main():
         return
     if args.system == "outage":
         outage(args.results)
+        return
+    if args.system in ("grow", "grow-capped"):
+        grow(args.results, args.system)
         return
     if args.system == "scaling":
         scaling(args.results)

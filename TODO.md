@@ -161,3 +161,9 @@ Never cut: the three systems (2, 5), the safety invariant check (8), the repeate
 1. Is the dates table realistic for you? If steps 0 to 3 take more than the first four days, the cut line starts to apply.
 2. 64 propagation instances as in-process light clients: acceptable, as long as the essay says so?
 3. Is the plan's "Docker container for the target database" enough provisioning, or does the router also need to start the databases itself?
+
+## Growth runs
+
+- [ ] `just overnight --only grow ceiling` on an idle machine, plugged in: push and pull with 1, 2
+      and 4 API and database pairs, the API held to 0.5 core, then 4 pairs with the router held to
+      0.25 core. Tables land in `results/grow/summary.md` and `results/grow-capped/summary.md`.

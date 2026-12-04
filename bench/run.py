@@ -13,6 +13,10 @@ changes outside results/ is refused unless --allow-dirty is given (and then meta
 them so the database sees the same number of connections. Give each N its own --results
 directory, since the paths below it only name the system and the rate.
 
+API_CPUS and ROUTER_CPUS in the environment change the CPU limit of the push and pull API and
+of the router (2 each when unset), and meta.json records them. --pool-per-instance gives every
+instance the whole pool in place of a share, for runs where databases grow with instances.
+
 --shards N splits the rows over N databases by hash range, each database with the same
 limits and its own pool in the API. Give each N its own --results directory too.
 
@@ -180,7 +184,9 @@ def measure(args, rate, directory):
     (directory / "k6.log").write_text(process.stdout + process.stderr)
     (directory / "meta.json").write_text(json.dumps({
         "system": args.system, "rate": rate, "warmup_s": args.warmup, "duration_s": args.duration,
-        "instances": args.instances, "shards": args.shards, "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
+        "instances": args.instances, "shards": args.shards,
+        "api_cpus": float(os.environ.get("API_CPUS") or 2), "router_cpus": float(os.environ.get("ROUTER_CPUS") or 2),
+        "pool_per_instance": args.pool_per_instance, "customers": args.customers, "write_share": args.write_share, "k6_exit": process.returncode,
         "commit": run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).strip(), "dirty": dirty(),
         "k6": run(["k6", "version"]).strip(), "postgres": run(COMPOSE + ["exec", "-T", "db", "postgres", "-V"]).strip(),
     }, indent=2) + "\n")
@@ -196,6 +202,8 @@ def main():
     parser.add_argument("--instances", type=int, default=1, help="API instances (push and pull only)")
     parser.add_argument("--shards", type=int, default=1, choices=range(1, len(SHARDS) + 1),
                         help="databases the rows are split over (push and pull only)")
+    parser.add_argument("--pool-per-instance", action="store_true",
+                        help="every instance gets the whole pool, not a share of it")
     parser.add_argument("--warmup", type=int, default=30, help="seconds before the measured part")
     parser.add_argument("--duration", type=int, default=60, help="seconds of the measured part")
     parser.add_argument("--customers", type=int, default=100_000)
@@ -214,7 +222,8 @@ def main():
     scale = []
     if args.instances > 1:
         os.environ["API_PORTS"] = f"{API_PORT}-{API_PORT + args.instances - 1}"
-        os.environ["CONNECTIONS"] = str(max(POOL_CONNECTIONS // args.instances, 1))
+        share = 1 if args.pool_per_instance else args.instances
+        os.environ["CONNECTIONS"] = str(max(POOL_CONNECTIONS // share, 1))
         scale = ["--scale", f"{services[-1]}={args.instances}"]
     if args.shards > 1 and args.system == "single":
         sys.exit("--shards is for push and pull")
