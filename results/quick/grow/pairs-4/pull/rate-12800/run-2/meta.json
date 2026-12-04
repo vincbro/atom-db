@@ -1,0 +1,18 @@
+{
+  "system": "pull",
+  "rate": 12800,
+  "warmup_s": 15,
+  "duration_s": 30,
+  "instances": 4,
+  "shards": 4,
+  "api_cpus": 0.5,
+  "router_cpus": 2.0,
+  "pool_per_instance": true,
+  "customers": 100000,
+  "write_share": 0.15,
+  "k6_exit": 0,
+  "commit": "8eda009464f8bbd2ab665265225eaaa6dea96229",
+  "dirty": false,
+  "k6": "k6 v2.4.0 (commit/devel, go1.27.4, darwin/arm64)",
+  "postgres": "postgres (PostgreSQL) 17.6 (Debian 17.6-2.pgdg13+1)"
+}
