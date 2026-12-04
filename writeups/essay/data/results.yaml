@@ -36,13 +36,15 @@ latency:
   pull: { p50: 0.7, p95: 1.4, p99: 7.6 }
   push: { p50: 0.6, p95: 1.2, p99: 5.1 }
 
-# ------------------------------------------- Scaling with the number of databases
-# Push model, capacity (requests/second) per number of PostgreSQL shards.
-# The first row is the baseline that efficiency is measured against.
-scaling:
-  - { shards: 1, qps: null }
-  - { shards: 2, qps: null }
-  - { shards: 4, qps: null }
+# --------------------------------------- Growth with API instances and databases
+# One API instance (0.5 core) per database. Capacity in requests/second. api_cpu is the
+# summed CPU of the API instances at `cpu_rps`, a load below capacity for both models, and
+# router_cpu is at the pull model's capacity; both in percent of one core.
+# From results/quick/grow, 3 runs per level with 30 s measured.
+growth:
+  - { pairs: 1, push: 4000, pull: 3600, cpu_rps: 2800, push_api_cpu: 29, pull_api_cpu: 35, push_router_cpu: 0, pull_router_cpu: 7 }
+  - { pairs: 2, push: 8000, pull: 7200, cpu_rps: 5600, push_api_cpu: 78, pull_api_cpu: 91, push_router_cpu: 0, pull_router_cpu: 15 }
+  - { pairs: 4, push: 14400, pull: 12800, cpu_rps: 11200, push_api_cpu: 169, pull_api_cpu: 178, push_router_cpu: 0, pull_router_cpu: 27 }
 
 # Cost of the routing step itself, measured in isolation (microbenchmark).
 routing:

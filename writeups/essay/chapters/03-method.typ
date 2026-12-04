@@ -36,6 +36,10 @@ The tests ran on one computer, with every database, API instance and router in i
 
 The workload is a mix of reads and writes against the tables `customers`, `vehicles` and `parking_sessions`. The load is raised in steps. After a warm-up, every level is run #num(results.environment.runs_per_level) times, and the databases are reset to the same state before each run that is to be compared. Results are reported as the median over the runs.
 
+== Growth runs <sec-growth-method>
+
+A second set of runs compares push and pull as the system grows. Each API instance was limited to 0.5 processor cores, so that it and not the database was the limit, and the databases kept their 2 cores. One, two and four API instances were each matched by one database, with the hash space split evenly. Every instance had 32 connections to each database, and the load generator spread its users evenly over the instances. The load was raised from 2,800 requests per second per pair in steps of 400. Push and pull took turns at each level, with 3 runs per level, 15 seconds of warm-up and 30 seconds measured.
+
 == Metrics
 
 I define *capacity* as the highest load at which at least 99 percent of requests succeed and p95 is below 250 milliseconds. p95 and p99 are the 95th and 99th percentiles of the response time. A run counts as *correct* if no acknowledged writes are lost or end up on the wrong shard.

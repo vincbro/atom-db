@@ -73,9 +73,77 @@ A single database has no routing step. @tab-routing-step compares the two ways o
   kind: table,
 ) <tab-routing-step>
 
-== Scaling of the push model <sec-efficiency>
+== Growth with API instances and databases <sec-efficiency>
 
-All measurements use one database for ordinary requests. How capacity grows when databases are added was not measured, and neither was the load at which the router limits the pull model. The comparison therefore shows what each design costs on one database, and which of them puts the router in the path of every request. It does not show how far either one scales.
+On one database all three solutions are limited by that database. To measure what routing costs when the system grows, each API instance was limited to half a core, so that the API was the limit, and was given a database of its own. Push and pull were run with one, two and four such pairs (@sec-growth-method). @tab-growth shows the capacities.
+
+#let first = results.growth.first()
+
+#figure(
+  tbl(
+    columns: (1fr, auto, auto, auto, auto),
+    align: (right, right, right, right, right),
+    header: ([Pairs], [Push (requests/s)], [Pull (requests/s)], [Push speed-up], [Pull speed-up]),
+    rows: results.growth.map(r => (
+      [#r.pairs],
+      num(r.push),
+      num(r.pull),
+      num(ratio(r.push, first.push), digits: 2),
+      num(ratio(r.pull, first.pull), digits: 2),
+    )),
+  ),
+  caption: [Capacity per number of API instance and database pairs.],
+  kind: table,
+) <tab-growth>
+
+Both models grew with the number of pairs, to about 3.6 times the capacity with four. Push passed one load step more than pull at every size, between 11 and 13 percent higher. The gap did not widen as pairs were added. The steps are coarse, so the size of the gap is uncertain by about one step. With four pairs, pull failed the next step narrowly, with a p95 of 265 ms against the limit of 250 ms.
+
+#figure(
+  tbl(
+    columns: (auto, auto, auto, auto, auto, auto),
+    align: (right, right, right, right, right, right),
+    header: ([Pairs], [Load (requests/s)], [Push API CPU (%)], [Pull API CPU (%)], [Push router CPU (%)], [Pull router CPU (%)]),
+    rows: results.growth.map(r => (
+      [#r.pairs],
+      num(r.cpu_rps),
+      num(r.push_api_cpu),
+      num(r.pull_api_cpu),
+      num(r.push_router_cpu),
+      num(r.pull_router_cpu),
+    )),
+  ),
+  caption: [Processor use in percent of one core. API use is summed over the instances at the given load; router use is at the pull model's capacity.],
+  kind: table,
+) <tab-growth-cpu>
+
+At the same load below capacity the pull model's API instances used more processor time than the push model's, which fits with the extra call they make for every request. The difference was smaller with four pairs than with one. The pull model's router used more as pairs and load were added, while the push model's stayed near zero. The router did not become the limit in these runs, so the point where it would was not measured.
+
+== A theoretical network <sec-network-model>
+
+In the test environment all components ran on one computer, so a message between them took almost no time. This section estimates what a network would add. It is a calculation, not a measurement. Assume a round trip of 5 ms between an API instance and a database, and of 5 ms between an API instance and the router. Every request in the example API makes one database query. The pull model also asks the router once before the query, while the push model asks nothing. The time between the router and the databases does not enter a request, since the router takes no part in the query. It affects shard moves, where the router copies and compares the rows.
+
+The estimated response time is the measured median at #num(results.latency.load_rps) requests per second plus the round trips (@tab-network-latency).
+
+#figure(
+  tbl(
+    columns: (1fr, auto, auto, auto),
+    align: (left, right, right, right),
+    header: ([Round trip to router and database], [Push p50 (ms)], [Pull p50 (ms)], [Pull / push]),
+    rows: (0.5, 1, 5).map(d => {
+      let push = results.latency.push.p50 + d
+      let pull = results.latency.pull.p50 + 2 * d
+      ([#d ms], num(push, digits: 1), num(pull, digits: 1), num(ratio(pull, push), digits: 1))
+    }),
+  ),
+  caption: [Estimated median response time with network delay (theoretical).],
+  kind: table,
+) <tab-network-latency>
+
+With 5 ms, a pull request would take almost twice as long as a push request. The longer the round trip is compared with the work itself, the closer the ratio comes to two.
+
+The delay also limits how many requests one instance can have under way. A connection that carries one request at a time can serve at most one per round trip, so $c$ connections give at most $c \/ d$ requests per second at a round trip of $d$ seconds. The prototype gives each instance 32 connections to each database and 16 to the router for pull checks. At 5 ms this is at most 6,400 queries per second to each database, but at most 3,200 checks per second for a whole pull instance. A push instance can raise its limit by spreading its data over more databases. A pull instance stays at 3,200 until it is given more router connections or the checks are sent without waiting for each other. This limit follows from how the prototype is built, not from the pull model as such. The extra round trip in the response time does follow from the model.
+
+The estimate leaves out variation in network delay, queueing and the processor time of handling more requests at once.
 
 == What each solution gives and costs
 

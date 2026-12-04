@@ -31,7 +31,7 @@
   subtitle: [Push-based routing in the Atom prototype, compared with pull and a single database],
   short-title: "Sharding PostgreSQL with Local Routing",
   author: "Vincent Brodin",
-  programme: none, // fill in: programme and cohort
+  programme: "Systemutvecklare .NET",
   company: "ParkingAid AB",
   supervisor: "Ludwig Jörgensborg",
   date: "December 2026",

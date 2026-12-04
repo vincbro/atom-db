@@ -3,7 +3,7 @@
 
 = Results <ch-results>
 
-This chapter reports the measurements of Atom, one sub-question at a time. Every value is read from `data/results.yaml`, so the chapter rebuilds without text changes when new measurements are entered. A value that has not yet been measured appears as a dashed box.
+This chapter reports the measurements of Atom, one sub-question at a time. The values in the tables are the medians recorded in `data/results.yaml`.
 
 == Capacity <sec-capacity>
 
@@ -85,7 +85,7 @@ The pull model adds one check against the router to every request, and its laten
 
 In the push model the router handles only renewals and changes, so its load follows the number of connections. In the pull model it sits in the path of every request, so its load follows the request rate.
 
-#todo[Describe how the curves grow and at what number of instances the router becomes a limit. This answers sub-question 2.]
+From 2 to 16 instances the pull model's router CPU rose from #num(results.router_resources.first().pull_cpu, digits: 1) to #num(results.router_resources.last().pull_cpu, digits: 1) percent of a core at the same request rate, while the push model's stayed near zero. Memory stayed below 7 MB in both. The router did not become a limit at up to 16 instances, so the number at which it would was not measured. How the router's load grows with the request rate and the number of pairs is shown in @tab-growth-cpu.
 
 == Propagation of a new routing version <sec-propagation>
 
@@ -102,7 +102,7 @@ In the push model the router handles only renewals and changes, so its load foll
   kind: table,
 ) <tab-propagation>
 
-#todo[Describe how the time grows with the number of instances and what causes the tail (max). This answers sub-question 3.]
+The median time was #num(results.propagation.first().p50, digits: 2) ms with 4 instances and #num(results.propagation.last().p50, digits: 2) ms with 64, and no measured propagation took more than 1 ms. The time grew little from 4 to 16 instances and more at 64. The measurement ran the router and light clients in one process, with an in-memory store and TCP over the loopback interface. It shows the cost of the protocol itself, without network delay or an application behind the clients. The cause of the slowest cases was not examined.
 
 == Disconnected instances and lease length <sec-lease-results>
 
@@ -143,7 +143,7 @@ In a separate experiment one push instance was cut off from the router just befo
   kind: table,
 ) <tab-disconnect>
 
-#todo[State what the table shows: was stale routing data used after the lease expired, and did any write end up on the wrong shard? This answers sub-question 4.]
+Neither policy wrote to the old database after the switch, and no write was lost. Writes that could not be made safely were refused. The difference is in reads. With strict TTL the cut-off instance answered no reads after the switch, so it never used stale routing data after its lease had expired. With soft TTL it went on answering reads, and all #num(results.disconnect.soft.stale_reads) of those answered after the switch came from the old database. Soft TTL therefore trades correct reads for availability, while writes are protected under both.
 
 == When the control service cannot be reached <sec-outage>
 
@@ -166,7 +166,9 @@ During an outage of #results.outage_seconds seconds the solutions differ for a s
   kind: table,
 ) <tab-outage>
 
-#todo[Compare the three, and say what the difference means in practice. It answers sub-question 5.]
+The pull model served nothing while the router was down. Push with strict TTL served requests only until its lease ran out, about #num(results.outage.push-strict.success, digits: 1) percent of the outage with a 5 s lease, and longer leases gave more (@tab-ttl). Push with soft TTL kept #num(results.outage.push-soft.success, digits: 1) percent successful, which is close to the share of reads in the workload, since reads continued and writes were refused. In practice push turns a router outage from an immediate stop into a delayed one under strict TTL, and into a loss of writes only under soft TTL.
+
+The recovery times in the table should not be compared between the two push policies. Individual push runs recovered either in under 1 second or in almost 9 seconds under both, and the table shows the median of three runs. The pull runs all recovered in under 1 second.
 
 == Shard move <sec-move-results>
 
@@ -191,4 +193,4 @@ Moving a range of #num(results.move.rows) rows (@sec-move), half of the hash spa
 
 The write lock had a median of #num(results.move.lock_ms_p50, unit: [ms]) and a maximum of #num(results.move.lock_ms_max, unit: [ms]). At most #num(results.move.held_writes_max) writes were waiting during the lock. Across the #num(results.move.runs) runs, #num(results.move.lost_writes) of #num(results.move.acknowledged_writes) acknowledged writes were lost and #num(results.move.wrong_shard_writes) rows were written to the source after the comparison.
 
-#todo[Explain what determines the length of the lock (the size of the range, which each comparison reads in full) and confirm that every waiting write landed on the new owner after the unlock. This answers sub-question 6.]
+The lock is dominated by the comparison, which took #num(results.move.step_compare_s, digits: 1, unit: [s]) of a median lock of #num(results.move.lock_ms_p50, unit: [ms]). The comparison reads the whole range from both databases, so by design the lock grows with the size of the range, although only one size was measured. The new version is activated at the unlock, after every instance has confirmed the lock and the two sides have compared equal. In all runs every acknowledged write was found on the database that owns it, including the writes that had waited at the lock, and no row was written to the source after the comparison.

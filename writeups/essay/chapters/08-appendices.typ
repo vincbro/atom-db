@@ -6,9 +6,7 @@
 
 The source code is in the repository `vincbro/atom-db`. Raw data, test scripts, program versions and configurations are kept under `results/` so that the experiments can be repeated.
 
-Capacity and latency were measured at commit `d13821a`, the shard moves at `ad86c10`.
-
-#todo[Add the commit ids of the remaining measurements when they are run.]
+Capacity, latency, router resources, propagation, disconnected instances, outages and shard moves were measured at commit `004e7a3`, and the growth runs at commit `8eda009`, with the script `results/quick/grow/quick_grow.py`.
 
 == Appendix B: Control-plane messages
 
@@ -54,6 +52,6 @@ The messages match `atom_core::wire::Message`: length-prefixed frames, a one-byt
       ([Test data], [100,000 customers, about 3 million parking sessions, fixed seed]),
     ),
   ),
-  caption: [Test configuration. The files are `infra/docker-compose.yml` and `bench/`.],
+  caption: [Test configuration. The files are `infra/docker-compose.yml` and `bench/`. The growth runs differ as described in @sec-growth-method.],
   kind: table,
 ) <tab-configuration>
