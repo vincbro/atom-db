@@ -1,0 +1,14 @@
+time="2026-12-04T02:27:59+01:00" level=warning msg="The test has generated metrics with 100155 unique time series, which is higher than the suggested limit of 100000 and could cause high memory usage. Consider not using high-cardinality values like unique IDs as metric tags or, if you need them in the URL, use the name metric tag or URL grouping. See https://grafana.com/docs/k6/latest/using-k6/tags-and-groups/ for details." component=metrics-engine-ingester
+time="2026-12-04T02:28:33+01:00" level=warning msg="Insufficient VUs, reached 5000 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=measure
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/6799/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/40509/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/850/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/23300/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/71724/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/4/sessions\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/23/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/90272/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Get \"http://127.0.0.1:3000/customers/343/vehicles\": request timeout"
+time="2026-12-04T02:28:59+01:00" level=warning msg="Request Failed" error="Post \"http://127.0.0.1:3000/customers/165/sessions\": request timeout"
+time="2026-12-04T02:29:14+01:00" level=warning msg="The test has generated metrics with 200110 unique time series, which is higher than the suggested limit of 100000 and could cause high memory usage. Consider not using high-cardinality values like unique IDs as metric tags or, if you need them in the URL, use the name metric tag or URL grouping. See https://grafana.com/docs/k6/latest/using-k6/tags-and-groups/ for details." component=metrics-engine-ingester
+time="2026-12-04T02:30:01+01:00" level=error msg="thresholds on metrics 'http_req_duration{phase:measure}, http_req_failed{phase:measure}' have been crossed"

@@ -1,0 +1,12 @@
+{
+  "command": [
+    "--policy",
+    "strict",
+    "--ttl-ms",
+    "5000",
+    "--runs",
+    "5"
+  ],
+  "dirty": false,
+  "commit": "004e7a3e50202a9ed52cd0d7b9267415994e75d5"
+}

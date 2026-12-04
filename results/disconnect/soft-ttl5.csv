@@ -1,0 +1,6 @@
+policy,ttl_ms,run,wait_ms,reads_after_switch,stale_reads,writes,refused_writes,stale_writes,wrong_shard_writes,lost_writes
+soft,5000,1,5450,438,438,4347,660,0,0,0
+soft,5000,2,5117,442,442,4335,661,0,0,0
+soft,5000,3,4782,441,441,4357,663,0,0,0
+soft,5000,4,4450,437,437,4348,659,0,0,0
+soft,5000,5,4118,438,438,4334,659,0,0,0

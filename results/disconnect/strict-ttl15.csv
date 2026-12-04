@@ -1,0 +1,6 @@
+policy,ttl_ms,run,wait_ms,reads_after_switch,stale_reads,writes,refused_writes,stale_writes,wrong_shard_writes,lost_writes
+strict,15000,1,15451,0,0,13054,661,0,0,0
+strict,15000,2,14452,0,0,13026,643,0,0,0
+strict,15000,3,13451,0,0,13057,661,0,0,0
+strict,15000,4,12448,0,0,13034,644,0,0,0
+strict,15000,5,11453,0,0,12661,599,0,0,0

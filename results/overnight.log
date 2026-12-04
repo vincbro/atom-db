@@ -1,0 +1,297 @@
+cargo build --workspace --profile dist --locked
+    Finished `dist` profile [optimized] target(s) in 0.42s
+21:01:43 == experiments
+21:01:43 experiments.py propagation --results /Volumes/X9/School/FinalProject/results --yaml /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+4 instances, ms: p50: 0.14, p95: 0.24, max: 0.34
+16 instances, ms: p50: 0.17, p95: 0.22, max: 0.27
+64 instances, ms: p50: 0.51, p95: 0.60, max: 0.66
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+21:01:44 experiments.py disconnect --results /Volumes/X9/School/FinalProject/results --yaml /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+lease 1 s: longest wait 1.4 s
+lease 5 s: longest wait 5.5 s
+lease 15 s: longest wait 15.5 s
+strict: reads_after_switch: 0, stale_reads: 0, stale_writes: 0, lost_writes: 0, refused_writes: 9747
+soft: reads_after_switch: 6368, stale_reads: 6368, stale_writes: 0, lost_writes: 0, refused_writes: 9574
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+21:09:31 == capacity
+21:09:31 run.py single --rates 4000,7000,8000,9000,10000,11000,12000,13000 --results /Volumes/X9/School/FinalProject/results
+single rate 4000 run 1/5
+single rate 4000 run 2/5
+single rate 4000 run 3/5
+single rate 4000 run 4/5
+single rate 4000 run 5/5
+single rate 7000 run 1/5
+single rate 7000 run 2/5
+single rate 7000 run 3/5
+single rate 7000 run 4/5
+single rate 7000 run 5/5
+single rate 8000 run 1/5
+single rate 8000 run 2/5
+single rate 8000 run 3/5
+single rate 8000 run 4/5
+single rate 8000 run 5/5
+single rate 9000 run 1/5
+single rate 9000 run 2/5
+single rate 9000 run 3/5
+single rate 9000 run 4/5
+single rate 9000 run 5/5
+single rate 10000 run 1/5
+single rate 10000 run 2/5
+single rate 10000 run 3/5
+single rate 10000 run 4/5
+single rate 10000 run 5/5
+single rate 11000 run 1/5
+single rate 11000 run 2/5
+single rate 11000 run 3/5
+single rate 11000 run 4/5
+single rate 11000 run 5/5
+single rate 12000 run 1/5
+single rate 12000 run 2/5
+single rate 12000 run 3/5
+single rate 12000 run 4/5
+single rate 12000 run 5/5
+single rate 13000 run 1/5
+single rate 13000 run 2/5
+single rate 13000 run 3/5
+single rate 13000 run 4/5
+single rate 13000 run 5/5
+22:18:35 report.py single --results /Volumes/X9/School/FinalProject/results --load-rps 4000
+  rate runs  success     p50     p95     p99  dropped  pass
+  4000    5  100.00%     0.6     1.1     4.3        0  yes
+  7000    5  100.00%     0.8     3.2    38.8        0  yes
+  8000    5  100.00%     1.0    14.2    85.8        0  yes
+  9000    5  100.00%     1.1    49.8   122.9        0  yes
+ 10000    5  100.00%     1.4    85.6   236.0        0  yes
+ 11000    5  100.00%     2.5   160.3   325.0        0  yes
+ 12000    5  100.00%    27.0   249.0   438.2        0  yes
+ 13000    5   64.39%   365.6   693.4  3177.2        0  no
+
+capacity: 12000 requests/s
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+22:18:39 run.py push --rates 4000,7000,8000,9000,10000,11000,12000,13000 --results /Volumes/X9/School/FinalProject/results
+push rate 4000 run 1/5
+push rate 4000 run 2/5
+push rate 4000 run 3/5
+push rate 4000 run 4/5
+push rate 4000 run 5/5
+push rate 7000 run 1/5
+push rate 7000 run 2/5
+push rate 7000 run 3/5
+push rate 7000 run 4/5
+push rate 7000 run 5/5
+push rate 8000 run 1/5
+push rate 8000 run 2/5
+push rate 8000 run 3/5
+push rate 8000 run 4/5
+push rate 8000 run 5/5
+push rate 9000 run 1/5
+push rate 9000 run 2/5
+push rate 9000 run 3/5
+push rate 9000 run 4/5
+push rate 9000 run 5/5
+push rate 10000 run 1/5
+push rate 10000 run 2/5
+push rate 10000 run 3/5
+push rate 10000 run 4/5
+push rate 10000 run 5/5
+push rate 11000 run 1/5
+push rate 11000 run 2/5
+push rate 11000 run 3/5
+push rate 11000 run 4/5
+push rate 11000 run 5/5
+push rate 12000 run 1/5
+push rate 12000 run 2/5
+push rate 12000 run 3/5
+push rate 12000 run 4/5
+push rate 12000 run 5/5
+push rate 13000 run 1/5
+push rate 13000 run 2/5
+push rate 13000 run 3/5
+push rate 13000 run 4/5
+push rate 13000 run 5/5
+23:26:42 report.py push --results /Volumes/X9/School/FinalProject/results --load-rps 4000
+  rate runs  success     p50     p95     p99  dropped  pass
+  4000    5  100.00%     0.6     1.2     5.1        0  yes
+  7000    5  100.00%     0.9     5.0    61.0        0  yes
+  8000    5  100.00%     1.0    14.0    86.9        0  yes
+  9000    5  100.00%     1.2    42.2   179.3        0  yes
+ 10000    5  100.00%     1.6   100.3   243.6        0  yes
+ 11000    5  100.00%     2.9   184.1   369.7        0  yes
+ 12000    5  100.00%    47.2   402.1   649.8        0  no
+ 13000    5   66.46%   384.3   688.5  3063.2        0  no
+
+capacity: 11000 requests/s
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+23:26:50 run.py pull --rates 4000,7000,8000,9000,10000,11000,12000,13000 --results /Volumes/X9/School/FinalProject/results
+pull rate 4000 run 1/5
+pull rate 4000 run 2/5
+pull rate 4000 run 3/5
+pull rate 4000 run 4/5
+pull rate 4000 run 5/5
+pull rate 7000 run 1/5
+pull rate 7000 run 2/5
+pull rate 7000 run 3/5
+pull rate 7000 run 4/5
+pull rate 7000 run 5/5
+pull rate 8000 run 1/5
+pull rate 8000 run 2/5
+pull rate 8000 run 3/5
+pull rate 8000 run 4/5
+pull rate 8000 run 5/5
+pull rate 9000 run 1/5
+pull rate 9000 run 2/5
+pull rate 9000 run 3/5
+pull rate 9000 run 4/5
+pull rate 9000 run 5/5
+pull rate 10000 run 1/5
+pull rate 10000 run 2/5
+pull rate 10000 run 3/5
+pull rate 10000 run 4/5
+pull rate 10000 run 5/5
+pull rate 11000 run 1/5
+pull rate 11000 run 2/5
+pull rate 11000 run 3/5
+pull rate 11000 run 4/5
+pull rate 11000 run 5/5
+pull rate 12000 run 1/5
+pull rate 12000 run 2/5
+pull rate 12000 run 3/5
+pull rate 12000 run 4/5
+pull rate 12000 run 5/5
+pull rate 13000 run 1/5
+pull rate 13000 run 2/5
+pull rate 13000 run 3/5
+pull rate 13000 run 4/5
+pull rate 13000 run 5/5
+00:34:52 report.py pull --results /Volumes/X9/School/FinalProject/results --load-rps 4000
+  rate runs  success     p50     p95     p99  dropped  pass
+  4000    5  100.00%     0.7     1.4     7.6        0  yes
+  7000    5  100.00%     1.1     6.3    81.7        0  yes
+  8000    5  100.00%     1.3    24.3   126.5        0  yes
+  9000    5  100.00%     1.6    65.3   181.0        0  yes
+ 10000    5  100.00%     2.5   110.2   268.7        0  yes
+ 11000    5  100.00%     5.7   178.9   319.8        0  yes
+ 12000    5   67.92%   284.9   673.6  3035.9        0  no
+ 13000    5   66.68%   383.1   662.1  2914.3        0  no
+
+capacity: 11000 requests/s
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+00:34:52 == resources
+00:34:59 run.py push --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-2 --instances 2
+push rate 7700 run 1/5
+push rate 7700 run 2/5
+push rate 7700 run 3/5
+push rate 7700 run 4/5
+push rate 7700 run 5/5
+00:43:42 run.py push --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-4 --instances 4
+push rate 7700 run 1/5
+push rate 7700 run 2/5
+push rate 7700 run 3/5
+push rate 7700 run 4/5
+push rate 7700 run 5/5
+00:52:27 run.py push --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-8 --instances 8
+push rate 7700 run 1/5
+push rate 7700 run 2/5
+push rate 7700 run 3/5
+push rate 7700 run 4/5
+push rate 7700 run 5/5
+01:01:22 run.py push --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-16 --instances 16
+push rate 7700 run 1/5
+push rate 7700 run 2/5
+push rate 7700 run 3/5
+push rate 7700 run 4/5
+push rate 7700 run 5/5
+01:10:22 run.py pull --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-2 --instances 2
+pull rate 7700 run 1/5
+pull rate 7700 run 2/5
+pull rate 7700 run 3/5
+pull rate 7700 run 4/5
+pull rate 7700 run 5/5
+01:19:03 run.py pull --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-4 --instances 4
+pull rate 7700 run 1/5
+pull rate 7700 run 2/5
+pull rate 7700 run 3/5
+pull rate 7700 run 4/5
+pull rate 7700 run 5/5
+01:27:50 run.py pull --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-8 --instances 8
+pull rate 7700 run 1/5
+pull rate 7700 run 2/5
+pull rate 7700 run 3/5
+pull rate 7700 run 4/5
+pull rate 7700 run 5/5
+01:36:44 run.py pull --rates 7700 --results /Volumes/X9/School/FinalProject/results/resources/instances-16 --instances 16
+pull rate 7700 run 1/5
+pull rate 7700 run 2/5
+pull rate 7700 run 3/5
+pull rate 7700 run 4/5
+pull rate 7700 run 5/5
+01:45:41 report.py resources --results /Volumes/X9/School/FinalProject/results
+instances system runs   cpu %  mem MB
+        2   push    5     0.0     2.8
+        2   pull    5    23.5     3.2
+        4   push    5     0.0     3.2
+        4   pull    5    25.1     3.5
+        8   push    5     0.0     2.2
+        8   pull    5    27.4     3.8
+       16   push    5     0.1     1.5
+       16   pull    5    30.7     6.4
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+01:45:41 == outage
+01:45:49 outage.py push-strict --ttl-ms 1000 --results /Volumes/X9/School/FinalProject/results/outage
+push-strict ttl 1000 ms run 1/3
+  during the outage 0.00040677966101694915, recovery 0.7 s
+push-strict ttl 1000 ms run 2/3
+  during the outage 0.0004125554371368653, recovery 0.8 s
+push-strict ttl 1000 ms run 3/3
+  during the outage 0.00037288135593220334, recovery 8.7 s
+01:54:41 outage.py push-strict --ttl-ms 5000 --results /Volumes/X9/School/FinalProject/results/outage
+push-strict ttl 5000 ms run 1/3
+  during the outage 0.044542372881355936, recovery 0.8 s
+push-strict ttl 5000 ms run 2/3
+  during the outage 0.044495771203423795, recovery 8.7 s
+push-strict ttl 5000 ms run 3/3
+  during the outage 0.04440677966101695, recovery 0.7 s
+02:03:32 outage.py push-strict --ttl-ms 15000 --results /Volumes/X9/School/FinalProject/results/outage
+push-strict ttl 15000 ms run 1/3
+  during the outage 0.18582805799469063, recovery 0.7 s
+push-strict ttl 15000 ms run 2/3
+  during the outage 0.18569640380256436, recovery 0.7 s
+push-strict ttl 15000 ms run 3/3
+  during the outage 0.18572881355932203, recovery 8.7 s
+02:12:23 outage.py push-soft --ttl-ms 5000 --results /Volumes/X9/School/FinalProject/results/outage
+push-soft ttl 5000 ms run 1/3
+  during the outage 0.8612873226106853, recovery 8.8 s
+push-soft ttl 5000 ms run 2/3
+  during the outage 0.8556837678546315, recovery 8.8 s
+push-soft ttl 5000 ms run 3/3
+  during the outage 0.856466440833946, recovery 0.7 s
+02:21:16 outage.py pull --ttl-ms 5000 --results /Volumes/X9/School/FinalProject/results/outage
+pull ttl 5000 ms run 1/3
+  during the outage 0.0, recovery 0.8 s
+pull ttl 5000 ms run 2/3
+  during the outage 0.0, recovery 0.8 s
+pull ttl 5000 ms run 3/3
+  during the outage 0.0, recovery 0.8 s
+02:30:02 report.py outage --results /Volumes/X9/School/FinalProject/results
+pull ttl 5 s: 3 runs, success 0.0 %, recovery 0.8 s
+push-soft ttl 5 s: 3 runs, success 85.6 %, recovery 8.8 s
+push-strict ttl 1 s: 3 runs, success 0.0 %, recovery 0.8 s
+push-strict ttl 5 s: 3 runs, success 4.4 %, recovery 0.8 s
+push-strict ttl 15 s: 3 runs, success 18.6 %, recovery 0.7 s
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+02:30:02 == move
+02:30:09 move.py --results /Volumes/X9/School/FinalProject/results/move --runs 5 --duration 90
+move rate 500 run 1/5
+  copied=1811410 corrected=930 wrong_shard_writes=0 held_writes=146 copy_us=23239813 confirm_us=64 compare_us=4085679 locked_us=4088743 acked_us=871 prune_us=16575948 rate=500 moved_while_loaded=True acknowledged_writes=7051 lost_writes=0 left_on_source=0 failed_requests=0 dirty=False
+move rate 500 run 2/5
+  copied=1811407 corrected=903 wrong_shard_writes=0 held_writes=173 copy_us=23663520 confirm_us=85 compare_us=4043174 locked_us=4046586 acked_us=2698 prune_us=16346638 rate=500 moved_while_loaded=True acknowledged_writes=7148 lost_writes=0 left_on_source=0 failed_requests=0 dirty=False
+move rate 500 run 3/5
+  copied=1811418 corrected=987 wrong_shard_writes=0 held_writes=139 copy_us=23977720 confirm_us=86 compare_us=4037922 locked_us=4042661 acked_us=3421 prune_us=16734960 rate=500 moved_while_loaded=True acknowledged_writes=7154 lost_writes=0 left_on_source=0 failed_requests=0 dirty=False
+move rate 500 run 4/5
+  copied=1811421 corrected=938 wrong_shard_writes=0 held_writes=147 copy_us=23216259 confirm_us=60 compare_us=4136369 locked_us=4138951 acked_us=656 prune_us=18025307 rate=500 moved_while_loaded=True acknowledged_writes=7140 lost_writes=0 left_on_source=0 failed_requests=0 dirty=False
+move rate 500 run 5/5
+  copied=1811417 corrected=920 wrong_shard_writes=0 held_writes=175 copy_us=23656624 confirm_us=60 compare_us=4062110 locked_us=4066916 acked_us=658 prune_us=17997716 rate=500 moved_while_loaded=True acknowledged_writes=7061 lost_writes=0 left_on_source=0 failed_requests=0 dirty=False
+02:39:23 report.py move --results /Volumes/X9/School/FinalProject/results
+5 moves: rows 1811417, runs 5, rate_rps 500, lost_writes 0, acknowledged_writes 35554, wrong_shard_writes 0, held_writes_max 175, lock_ms_p50 4067, lock_ms_max 4139, corrected_rows 930, step_copy_s 23.7, step_confirm_ms 0.064, step_compare_s 4.1, step_unlock_ms 0.871, step_prune_s 16.7, total_s 44.8
+wrote /Volumes/X9/School/FinalProject/writeups/essay/data/results.yaml
+02:39:30 == done
