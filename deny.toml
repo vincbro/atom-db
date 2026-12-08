@@ -40,14 +40,10 @@ duplicates = "deny"
 include-path-dependencies = true
 unused = "deny"
 
-# S-ERRORS: the library crates return typed thiserror errors. anyhow is for the
-# binary (`atdb`), where errors stop being handled and start being shown.
-# `wrappers` lists the packages allowed to depend on it. atom-cli holds both a
-# library and the binary: only its main.rs may use anyhow (checked in review).
+# The library crates return typed thiserror errors, so nothing may depend on anyhow.
 [[bans.deny]]
 crate = "anyhow"
-wrappers = ["atom-cli"]
-reason = "S-ERRORS: anyhow is only for the atdb binary"
+reason = "libraries return typed errors"
 
 [sources]
 unknown-git = "deny"

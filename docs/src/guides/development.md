@@ -16,7 +16,6 @@ just               # lists every recipe
 
 | Step | What it checks |
 | --- | --- |
-| `standards` | The managed config files match `code-standards/templates`. |
 | `fmt-check` | Formatting, sorted dependency tables, TOML formatting. |
 | `clippy` | The lints in the workspace's `Cargo.toml` and `clippy.toml`. |
 | `doc` | rustdoc warnings. |
@@ -24,16 +23,6 @@ just               # lists every recipe
 | `deps` | Unused dependencies, known vulnerabilities, licenses and sources. |
 
 `just check-full` runs the same with every property test at 40 000 cases instead of 256; run it after touching a stateful type. `just test-db` runs the tests that need PostgreSQL.
-
-## The standards
-
-The rules for how Rust is written live in the `code-standards/` submodule, shared with other projects:
-
-- `code-standards/rust/STYLE.md`: layout, naming, errors, API shape and tests. Each rule has an id (`S-…`) and a reason.
-- `code-standards/rust/PERFORMANCE.md`: what may allocate on a hot path and what must be measured (`P-…`).
-- `STANDARDS.local.md`: what is specific to Atom: the gate, the hot paths and the overrides.
-
-A change that makes something faster cites a benchmark in its commit message. `just bench` runs the criterion benchmarks, which compare each run with the last.
 
 ## Tests
 

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["crates/atom-cli"]
 
 # Every crate is versioned in lockstep from here: `just bump <version>`.
 [workspace.package]
@@ -16,7 +17,7 @@ readme = "README.md"
 # never mixes crate versions. Cargo can't inherit a version there, so
 # `just bump` rewrites those requirements; a mismatch fails to build.
 # Declare a dependency here when the first crate uses it: cargo-deny fails on
-# unused ones. Expected first: anyhow (atom-cli).
+# unused ones.
 [workspace.dependencies]
 arc-swap = "1"
 atom-api = { path = "crates/atom-api", version = "=0.0.1" }
@@ -44,8 +45,7 @@ tokio = { version = "1", features = [
   "time",
 ] }
 
-# Lint policy: CONTRIBUTING.md#lints, and code-standards/rust/STYLE.md for the rules each lint
-# enforces (S-* ids below). A new lint from a toolchain bump is fixed, or
+# Lint policy: CONTRIBUTING.md#lints. A new lint from a toolchain bump is fixed, or
 # allowed here with a comment, in the same change.
 [workspace.lints.rust]
 # Off-by-default rustc lints we want on.

@@ -1,9 +1,0 @@
-typst_source := "ProjektplanExamensarbete.typ"
-pdf_output := "output/pdf/ProjektplanExamensarbete.pdf"
-
-default: pdf
-
-# Compile the project plan to PDF (run from plan/).
-pdf:
-    @mkdir -p output/pdf
-    typst compile {{typst_source}} {{pdf_output}}

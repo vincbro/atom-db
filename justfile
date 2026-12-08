@@ -1,16 +1,12 @@
 set shell := ["bash", "-uc"]
 
-# rustfmt's import options (code-standards/rust/STYLE.md S-IMPORTS) are nightly-only, so formatting
+# rustfmt's import options are nightly-only, so formatting
 # runs on this pinned nightly. Bump it like the toolchain: in its own change.
 fmt_toolchain := "nightly-2026-10-13"
 
 # List available recipes
 default:
     @just --list
-
-# Run the CLI from source; extra args go to it: just atdb status --host HOST
-atdb *args:
-    cargo run -p atom-cli --bin atdb -- {{ args }}
 
 # Build the plan PDF
 plan:
@@ -46,24 +42,11 @@ fix:
     cargo +{{ fmt_toolchain }} fmt --all
 
 # The CI gate: run it before you push
-check: standards fmt-check clippy doc test deps
+check: fmt-check clippy doc test deps
 
 # The CI gate with every property test run for 40000 cases instead of 256, which takes
 # a few minutes: run it before a release and after touching a stateful type
-check-full: standards fmt-check clippy doc test-full deps
-
-# Fail if a managed config file (rustfmt.toml, clippy.toml, taplo.toml, .githooks/commit-msg)
-# differs from code-standards/templates: those are changed upstream, never in the project
-standards:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    [ -d code-standards/templates ] || { echo "code-standards submodule missing: git submodule update --init" >&2; exit 1; }
-    status=0
-    for pair in rust/rustfmt.toml:rustfmt.toml rust/clippy.toml:clippy.toml rust/taplo.toml:taplo.toml githooks/commit-msg:.githooks/commit-msg; do
-        diff -q "code-standards/templates/${pair%%:*}" "${pair#*:}" >/dev/null 2>&1 \
-            || { echo "${pair#*:} differs from code-standards/templates/${pair%%:*}: copy it over, or change it upstream" >&2; status=1; }
-    done
-    exit $status
+check-full: fmt-check clippy doc test-full deps
 
 # Fail on any file `just fmt` would change
 fmt-check:
@@ -113,7 +96,7 @@ bump version:
     cargo set-version --workspace {{ quote(version) }}
 
 # Publish order: dependencies first, the atom-db facade last.
-publish_order := "atom-core atom-client atom-router atom-cli atom-db"
+publish_order := "atom-core atom-client atom-router atom-db"
 
 # cargo itself only notices a duplicate version per crate, mid-publish, which can
 # leave the set half published.
@@ -149,18 +132,18 @@ toolchain:
     rustup toolchain install {{ fmt_toolchain }} --profile minimal --component rustfmt
     @[ -n "${CI:-}" ] || just _tools hooks
 
-# Use the hooks in .githooks: commit-msg checks code-standards/COMMITS.md S-COMMITS
+# Use the hooks in .githooks: commit-msg checks the commit format
 hooks:
     git config core.hooksPath .githooks
 
-# Fail on a commit message that breaks code-standards/COMMITS.md S-COMMITS: just commit-msg <file>
+# Fail on a commit message that breaks the commit format: just commit-msg <file>
 commit-msg file:
     #!/usr/bin/env bash
     set -euo pipefail
     # Comments and the diff `git commit -v` appends aren't part of the message
     message=$(sed '/^# ------------------------ >8 ------------------------$/,$d' {{ quote(file) }} | grep -v '^#' || true)
     subject=$(printf '%s\n' "$message" | head -n 1)
-    fail() { printf 'commit message: %s\n  %s\nSee code-standards/COMMITS.md S-COMMITS.\n' "$1" "$subject" >&2; exit 1; }
+    fail() { printf 'commit message: %s\n  %s\nSee the commit format.\n' "$1" "$subject" >&2; exit 1; }
     # Merges and fixups are rewritten or generated, not written
     [[ "$subject" =~ ^(Merge|fixup!|squash!|amend!) ]] && exit 0
     [[ "$subject" =~ ^[a-z0-9][a-z0-9_/-]*(,\ [a-z0-9][a-z0-9_/-]*)*:\ [^\ ] ]] || fail "first line must be 'area: summary', area lowercase"
@@ -171,7 +154,7 @@ commit-msg file:
     second=$(printf '%s\n' "$message" | sed -n 2p)
     [[ -z "$second" ]] || fail "second line must be blank"
 
-# Check every commit since `base` against code-standards/COMMITS.md S-COMMITS: just commits [base]
+# Check every commit since `base` against the commit format: just commits [base]
 commits base="origin/main":
     #!/usr/bin/env bash
     set -euo pipefail

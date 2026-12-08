@@ -8,7 +8,6 @@ You need [rustup](https://rustup.rs) and [just](https://github.com/casey/just).
 
 ```sh
 just toolchain     # installs the pinned Rust, nightly rustfmt, the cargo tools and the git hooks
-just atdb status   # runs the CLI from source
 just check         # what CI runs: fmt, clippy, docs, tests, dependencies
 ```
 
@@ -23,22 +22,15 @@ The Rust workspace lives in `crates/`, one flat folder per crate:
 - `atom-router`: the library router authors use: schema, leases, locks and the shard-move orchestrator, with an admin API and traits to plug in storage and data movement.
 - `atom-api`: the parking API the experiments run against (not published): one database, or the database the routing schema names.
 - `atom-lab`: the processes the experiments run (not published): the router as a process, and the propagation measurement.
-- `atom-cli`: the operator CLI as a library (commands, argument parsing, admin client) plus a thin `main.rs` that installs the `atdb` binary. Only `main.rs` uses `anyhow`.
 - `atom-db`: pure library and the only crate users add. It re-exports `atom-client` (feature `client`, default) and `atom-router` (feature `router`), pinned to the exact same version.
 
-`atom-client` and `atom-router` depend on `atom-core` and never on each other. `atom-cli` depends on `atom-core` only. Every crate publishes only Rust code (`include` in its manifest), never the writeups or docs.
+`atom-client` and `atom-router` depend on `atom-core` and never on each other. Every crate publishes only Rust code (`include` in its manifest), never the writeups or docs.
 
-Every crate inherits its version, edition, lints and shared dependencies from the root `Cargo.toml`. Other top-level folders: `writeups/` (project plan and essay), `docs/` (the book: concepts, reference and guides, built with mdBook; see [Documentation](#documentation)), `bench/` (k6 scripts), `infra/` (docker-compose) and `results/` (raw data).
+Every crate inherits its version, edition, lints and shared dependencies from the root `Cargo.toml`. Other top-level folders: `writeups/` (project plan, essay and presentation), `docs/` (the book: concepts, reference and guides, built with mdBook; see [Documentation](#documentation)), `bench/` (k6 scripts), `infra/` (docker-compose) and `results/` (raw data).
 
 ## Style
 
-The rules live in the `code-standards/` submodule, shared with other projects. Run `git submodule update --init` after cloning. What is specific to Atom (gate, hot paths, overrides) is in [STANDARDS.local.md](STANDARDS.local.md).
-
-[code-standards/rust/STYLE.md](code-standards/rust/STYLE.md) is how the Rust is written: layout, naming, errors, API shape, tests and commits, each rule with its reason. Most rules are enforced by the checks below. The rest are flagged in review, citing the rule's `S-…` id.
-
-[code-standards/rust/PERFORMANCE.md](code-standards/rust/PERFORMANCE.md) is the same for the code that runs on every request: what may allocate, what is borrowed and what is measured, each rule with an id (`P-…`) and a reason.
-
-To check a change against the rules tools can't enforce, ask your coding agent to run the `review` skill (`.claude/skills/review/SKILL.md`). It runs `just check`, then reviews the Rust against both rule files, and lists what it found without changing anything. Any agent that reads [AGENTS.md](AGENTS.md) finds them.
+The style is enforced by `clippy.toml`, `rustfmt.toml`, `taplo.toml` and the lints in `Cargo.toml` (see [Lints](#lints)).
 
 ## Before you push
 
@@ -65,7 +57,7 @@ Two kinds, with different jobs:
   - `just load single 4000,7000,8000 --runs 5` resets the data before every run, runs `bench/workload.js` at each rate while sampling CPU, memory, network and connections per container, and writes the raw runs to `results/<system>/rate-<n>/run-<m>/`. It refuses a tree with uncommitted changes (`--allow-dirty` overrides), so the commit in `meta.json` reproduces the run. Needs docker and k6.
   - `just report single --load-rps 4000` prints the medians per rate and the capacity (the highest rate that passes with every lower rate passing too: 99 percent success, p95 under 250 ms), and writes `capacity`, `latency` and the versions into `writeups/essay/data/results.yaml`.
 
-Benchmarks aren't part of `just check`, but clippy lints them like any other code. A change made for speed cites a measurement (P-MEASURE).
+Benchmarks aren't part of `just check`, but clippy lints them like any other code. A change made for speed cites a measurement.
 
 ## Dependencies
 
@@ -80,12 +72,12 @@ Declare every dependency once, in `[workspace.dependencies]` in the root `Cargo.
 
 The lint policy lives in `[workspace.lints]` in the root `Cargo.toml`. In short:
 
-- clippy's `all`, `pedantic` and `cargo` groups are on, plus a set of `restriction` lints chosen to enforce [code-standards/rust/STYLE.md](code-standards/rust/STYLE.md). Each is listed with its reason, or the `S-…` rule it enforces. Thresholds, such as nesting depth and the banned names, live in `clippy.toml`.
-- **No printing in libraries.** Log or return errors instead. The `atom-cli` crate (`atdb`) may print, with a local `#[allow]` on the items that need it.
+- clippy's `all`, `pedantic` and `cargo` groups are on, plus a set of `restriction` lints, each listed with its reason. Thresholds, such as nesting depth and the banned names, live in `clippy.toml`.
+- **No printing in libraries.** Log or return errors instead.
 - **No `unwrap()`, `panic!` or `std::process::exit` outside tests.** A panic drops live connections and can leave a range locked, and `exit` skips cleanup. Use `?`, or `expect("...")` stating the invariant when one really holds.
-- **Docs where they add insight, not everywhere** (S-DOCS).
-- **Fields are all public or all private** (S-FIELDS).
-- **Code stays flat.** Nothing nests deeper than 4 blocks (S-FLAT).
+- **Docs where they add insight, not everywhere**.
+- **Fields are all public or all private**.
+- **Code stays flat.** Nothing nests deeper than 4 blocks.
 - **Unsafe is opt-in per site.** Mark it with `#[allow(unsafe_code, reason = "...")]` and put a `// SAFETY:` comment on every `unsafe` block.
 - **Escape hatches are local.** Silence a lint with `#[allow(lint)]` on the smallest item that needs it, never crate-wide.
 
@@ -95,13 +87,13 @@ The toolchain is pinned in `rust-toolchain.toml`, so everyone sees the same lint
 
 `just fmt` formats everything, and `just check` fails on anything it would change:
 
-- Rust: rustfmt with the options in `rustfmt.toml`. The import options (S-IMPORTS) are nightly-only, so `just fmt` runs the nightly pinned as `fmt_toolchain` in the `justfile`, and `just toolchain` installs it. `.helix/languages.toml` points Helix at the same nightly.
+- Rust: rustfmt with the options in `rustfmt.toml`. The import options are nightly-only, so `just fmt` runs the nightly pinned as `fmt_toolchain` in the `justfile`, and `just toolchain` installs it. `.helix/languages.toml` points Helix at the same nightly.
 - `Cargo.toml` dependency tables: sorted alphabetically by `cargo sort`.
 - Every TOML file: formatted by `taplo` (`taplo.toml`).
 
 ## Commits
 
-Commit messages follow S-COMMITS: `area: lowercase imperative summary`, at most 72 characters with no trailing period, then a blank line and a body saying why.
+Commit messages follow one format: `area: lowercase imperative summary`, at most 72 characters with no trailing period, then a blank line and a body saying why.
 
 ```
 router: wait for lock confirmations before the final diff

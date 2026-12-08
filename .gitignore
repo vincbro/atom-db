@@ -8,3 +8,17 @@ writeups/**/output/
 # The built book
 docs/book/
 __pycache__/
+
+# Local raw data left out of git: the outage runs' per-request points (large) and the
+# earlier sessions that bench/overnight.py moves aside
+results/outage/**/points.json.gz
+results/previous/
+
+# Kept locally, not part of the repository
+/AGENTS.md
+/STANDARDS.local.md
+/.claude/
+/.gitmodules
+/code-standards/
+/crates/atom-cli/
+/writeups/

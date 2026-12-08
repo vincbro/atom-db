@@ -20,19 +20,17 @@ Atom is a degree project with a signed plan, and this page says exactly how far 
 | Range locks and the write guard | `atom-client` | Held across connects and reconnects. Push clients only. |
 | Shard move | `atom-router`, `atom-api` | Copy, lock, compare, switch, prune, with its safety counts. |
 | Load test harness | `bench/` | k6 workload, runner, report, outage and move runs. |
-| Measurements | `results/` | Capacity and latency of single, push and pull, router resources, and shard moves. |
+| Measurements | `results/` | Capacity and latency of single, push and pull, router resources, propagation, disconnects, outages, shard moves and growth runs. |
 | Version check microbenchmark | `atom-db` | 27 µs per check over loopback. |
 
 ## Not built or not measured
 
 | Part | What it needs |
 | --- | --- |
-| Propagation and outage measurements | The runs. The code is built. |
 | Scaling over several databases | The runs. The harness is built. |
 | Convergence rounds before the lock | Not built (the plan's cut line). |
 | Moving a single customer | Not built. |
 | Locks for pull clients | Not built, so a move is not safe while pull clients write. |
-| The `atdb` operator tool | A placeholder. |
 | The `atom-db` facade | Only re-exports the client and the router. |
 
 ## The questions the project answers

@@ -24,18 +24,9 @@ Democritus and his teacher Leucippus asked what happens if you keep cutting some
 | `atom-client` | internal (use `atom-db`) | Local routing, leases, lock handshake, write guards. |
 | `atom-router` | internal (use `atom-db`) | The router as a library: you plug in storage and data movement through traits. |
 | `atom-lab` | none (not published) | The processes the experiments run: the router (`atom-router`) and the propagation measurement (`atom-propagation`). |
-| `atom-cli` | operators | The CLI as a library plus a thin `main.rs`. `cargo install atom-cli` installs the `atdb` binary. |
 | `atom-db` | everyone | Pure library and the front door: re-exports `atom-client` and `atom-router` behind features, version-locked together. |
 
 Everything is keyed on a 64-bit `RouteHash` computed from the customer ID by a `RouteKey` trait, so only the application ever sees its own ID type.
-
-```sh
-atdb register db --url postgres://... --name orders-2 --host ROUTER:PORT
-atdb split 0x8000000000000000 --name orders-2 --host ROUTER:PORT
-atdb status --host ROUTER:PORT
-```
-
-These commands are the planned interface, not yet implemented.
 
 ## Terminology
 
@@ -149,9 +140,9 @@ Clients never record edits. Correctness comes from the checksum tree, so a clien
 dying mid-move cannot lose data. Every state transition is logged by the router
 for audit.
 
-### Operator CLI (planned)
+### Operating a move
 
-Nothing is rebalanced automatically (out of scope in the plan). The plan is that `atdb` talks to the router's admin API, and that clients report per-range counters and hot customers so the CLI can show load. None of this is built: a move is started with the line `split FIRST LAST SOURCE TARGET` on the router's `--admin` port.
+Nothing is rebalanced automatically (out of scope in the plan). A move is started with the line `split FIRST LAST SOURCE TARGET` on the router's `--admin` port.
 
 ### Safety invariant
 
@@ -165,26 +156,22 @@ acknowledged write on the database that owns it.
 ```
 .
 ├── README.md
-├── AGENTS.md                Pointers for agents and contributors
 ├── CONTRIBUTING.md          Setup, just recipes, lints, formatting, commits
 ├── writeups/                Everything that is written for school
 │   ├── plan/                Project plan (Swedish): md, typst source, PDF
-│   └── essay/               The final essay (Typst): Examensrapport.typ, chapters/, data/ (results), refs.yml
-├── code-standards/          Submodule: shared style (S-…) and performance (P-…) rules, review and commit skills
-├── STANDARDS.local.md       What is specific to Atom: gate, hot paths, overrides
+│   ├── essay/               The final essay (Typst): Examensrapport.typ, chapters/, data/ (results), refs.yml
+│   └── slides/              The presentation (Typst)
 ├── docs/                    The book (mdBook): concepts, reference, guides
-├── crates/                  Rust workspace (may move to its own repo)
+├── crates/                  Rust workspace
 │   ├── atom-api/            The example API that is measured
 │   ├── atom-lab/            The experiment processes
 │   ├── atom-core/           Shared types: RouteHash, routing schema, wire protocol, checksum tree
 │   ├── atom-client/         Library for applications: local routing, leases, lock handshake, write guards
 │   ├── atom-router/         Library for router authors: schema, leases, locks, shard-move orchestrator, admin API
-│   ├── atom-cli/            CLI library + thin main.rs, binary `atdb` (placeholder)
 │   └── atom-db/             Pure library facade; re-exports atom-client and atom-router behind features
 ├── bench/                   k6 workload, runner and report scripts
 ├── infra/                   docker-compose: PostgreSQL shards, router, API instances
 ├── results/                 Raw data, configs, versions of every run
-├── .claude/skills/          review, commit (copies; the rules are in code-standards/)
 ├── justfile                 Recipes: check, fmt, clippy, test, bench, dist, plan, ...
 ├── Cargo.toml               Workspace, shared dependencies and lint policy
 ├── clippy.toml  rustfmt.toml  deny.toml  taplo.toml  rust-toolchain.toml
@@ -193,7 +180,7 @@ acknowledged write on the database that owns it.
 
 ## Code guidelines
 
-All Rust follows [code-standards/rust/STYLE.md](code-standards/rust/STYLE.md) and [code-standards/rust/PERFORMANCE.md](code-standards/rust/PERFORMANCE.md), enforced where possible by `clippy.toml` and `just check`. See [CONTRIBUTING.md](CONTRIBUTING.md). Any change made for speed cites a benchmark (P-MEASURE).
+`just check` enforces the style through `clippy.toml`, `rustfmt.toml` and the lints in `Cargo.toml`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Stack
 
@@ -205,5 +192,6 @@ License: MIT OR Apache-2.0 (see `LICENSE-MIT` and `LICENSE-APACHE`).
 
 ```sh
 just plan    # the project plan PDF
-just essay   # the essay PDF (draft: unmeasured numbers show as dashed boxes)
+just essay   # the essay PDF (unmeasured numbers show as dashed boxes)
+just slides  # the presentation PDF
 ```
